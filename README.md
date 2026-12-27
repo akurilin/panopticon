@@ -2,7 +2,9 @@
 
 # Panopticon
 
-**A gentle nudge when you drift off task on your Mac.**
+**A gentle nudge when you drift off task. 100% local and private on your Mac.**
+
+Your screenshots, window titles, browser activity, and goals **stay on your Mac**. A vision model running on your computer reads the screen and decides whether you're still on task. Every check works offline, with no cloud AI or telemetry.
 
 You open Reddit to look up a compiler error. Twenty minutes later, you're reading about a stranger's kitchen remodel.
 
@@ -18,10 +20,6 @@ The same site can be useful one minute and a distraction the next. Panopticon lo
 
 The starter goal covers coding, email, office work, learning, and research. Change it anytime from the **eye in the menu bar**. Taking a break? Snooze for 15 minutes or pause until you're ready. Both survive a restart.
 
-## What happens to my screen?
-
-A local AI model on your Mac reviews screenshots, window titles, and browser context. Screen checks work offline. Local logs can include URLs and descriptions of your activity.
-
 ## Get started
 
 You'll need macOS, Apple's Command Line Tools (`xcode-select --install`), and [Homebrew](https://brew.sh/) or [uv](https://docs.astral.sh/uv/).
@@ -36,5 +34,7 @@ open Panopticon.app
 Setup can reuse a running llama.cpp server and asks before downloading a model. The default download is **44.1 GB**. For a **3.3 GB** option, run `./setup --compact` instead.
 
 Allow Screen Recording in **System Settings → Privacy & Security**, then click the eye and choose **Set Current Context / Goal…**.
+
+**Privacy note** — Setup and model downloads use the internet. Local diagnostic logs can include URLs and descriptions of your activity, so review them before sharing.
 
 [Setup guide, model choices, and settings →](SETUP.md)
