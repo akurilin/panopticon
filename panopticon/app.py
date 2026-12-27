@@ -87,7 +87,7 @@ class PanopticonApp(rumps.App):
         self.set_context_item = rumps.MenuItem(
             "Set Current Context / Goal…", callback=self._edit_context
         )
-        self.snooze_item = rumps.MenuItem("Snooze 15 Minutes", callback=self._snooze_15)
+        self.snooze_item = rumps.MenuItem("Snooze 5 Minutes", callback=self._snooze)
         self.test_notify_item = rumps.MenuItem("Test Notification", callback=self._test_notification)
         self.open_logs_item = rumps.MenuItem("Open Logs Folder", callback=self._open_logs)
         self.open_config_item = rumps.MenuItem("Open config.json", callback=self._open_config)
@@ -204,7 +204,7 @@ class PanopticonApp(rumps.App):
     def _check_now(self, _sender) -> None:
         self.watcher.trigger_now()
 
-    def _snooze_15(self, _sender) -> None:
+    def _snooze(self, _sender) -> None:
         self.watcher.snooze()
 
     def _test_notification(self, _sender) -> None:

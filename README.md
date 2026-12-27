@@ -18,7 +18,7 @@ Describe your goal in plain English. Here's one for a debugging session.
 
 The same site can be useful one minute and a distraction the next. Panopticon looks at what you're doing and gives you the benefit of the doubt when it's unclear.
 
-The starter goal covers coding, email, office work, learning, and research. Change it anytime from the **eye in the menu bar**. Taking a break? Snooze for 15 minutes or pause until you're ready. Both survive a restart.
+The starter goal covers coding, email, office work, learning, and research. Change it anytime from the **eye in the menu bar**. Taking a break? Snooze for 5 minutes or pause until you're ready. Both survive a restart.
 
 ## Get started
 

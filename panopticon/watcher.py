@@ -225,7 +225,7 @@ class FocusWatcher:
             self._set_mode_locked(UserMode.PAUSED if paused else UserMode.RUNNING)
         self._wake_event.set()
 
-    def snooze(self, minutes: int = 15) -> None:
+    def snooze(self, minutes: int = 5) -> None:
         with self._lock:
             if self._state.mode == UserMode.PAUSED:
                 return
