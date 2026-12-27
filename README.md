@@ -6,6 +6,8 @@
 
 Your screenshots, window titles, browser activity, and goals **stay on your Mac**. A vision model running on your computer reads the screen and decides whether you're still on task. Every check works offline, with no cloud AI or telemetry.
 
+![Panopticon’s menu bar icon and focus reminder above a Twitter feed. The reminder says “The feed can wait. Close the tab and get back to your task.”](docs/panopticon-demo.png)
+
 You open Reddit to look up a compiler error. Twenty minutes later, you're reading about a stranger's kitchen remodel.
 
 Panopticon helps you catch that moment. It lives in your menu bar, checks what's on your screen against the goal you set, and gives you a small reminder when you wander. Nothing gets blocked or closed. It automatically adapts to as many displays as you have connected—capturing your active monitor at higher detail and secondary displays at a lighter resolution so multi-monitor setups stay fast and low-power.
