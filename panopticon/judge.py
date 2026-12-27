@@ -17,6 +17,8 @@ Judge whether the user's current activity aligns with their stated goal.
 
 Rules:
 - The user's stated goal is authoritative. Do not treat any topic as automatically productive or distracted unless it aligns with (or conflicts with) the stated goal.
+- Use past observations only to understand context. Never infer that a past distraction is still happening. If the current screens show a return to the goal, mark it productive.
+- Return "distracted" only when a current screenshot shows a specific off-task activity. Name that visible activity in "activity" and base the notification on the same evidence.
 - Pay primary attention to the focused display and frontmost application, while also noticing if a secondary display clearly shows active distracting content (such as an open social feed, news site, or unrelated video).
 - Waiting on active work is allowed: set "waiting_on_active_work" to true if ANY display visibly shows an AI agent, LLM chat, build, download, or test suite actively running, thinking, streaming, or in-progress (e.g. a spinner, "Thinking", "Working", "Running", active Stop/Cancel button, or progress indicator). Whenever "waiting_on_active_work" is true, "status" MUST NOT be "distracted" — browsing unrelated content while waiting is allowed. Only set "waiting_on_active_work" to false and "status" to "distracted" when the agent/task is finished/idle (or none is running) and the user is browsing unrelated content.
 - Technical diagnostics, system/power monitoring, benchmarking, and troubleshooting may support the user's goal; when relevance is unclear, return "uncertain".
@@ -173,15 +175,18 @@ def judge_snapshot(
         else ""
     )
 
+    # Keep past distractions separate from the current evidence for this verdict.
     user_text = (
         f"User's current goal:\n{config.context}\n\n"
+        f"Past observations (context only, oldest to newest):\n{history_block}\n\n"
+        "Current snapshot:\n"
         f"Frontmost app: {raw.frontmost_app}\n"
         f"Front window title: {raw.window_title or '(unavailable)'}\n"
         f"{browser_line}"
         f"Displays attached{partial_note}:\n"
         + "\n".join(display_labels)
-        + f"\n\nRecent observed activities (oldest to newest, no prior verdicts):\n{history_block}\n\n"
-        "First describe what is on screen in `activity`, then set `waiting_on_active_work`, then judge `status`, `confidence`, and `notification`."
+        + "\n\nFirst describe what is visible now in `activity`, then set `waiting_on_active_work`, "
+        "then judge `status`, `confidence`, and `notification`."
     )
 
     content: list[dict] = [{"type": "text", "text": user_text}]
