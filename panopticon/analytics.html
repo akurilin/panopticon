@@ -47,10 +47,13 @@ input::-webkit-calendar-picker-indicator {position:absolute;inset:0;width:100%;h
 .dot {display:inline-block;width:10px;height:10px;flex-shrink:0;border-radius:3px}
 .item {font-size:13px;font-weight:500;gap:6px}
 article {padding:21px 24px 16px}
-#plot {position:relative;margin:35px 0 0;height:83px;border-radius:7px;background:var(--paper)}
+#viewport {padding-top:35px;user-select:none;-webkit-user-select:none}
+#viewport:not(.daily) {cursor:grab}
+#viewport.dragging, #viewport.dragging * {cursor:grabbing}
+#plot {position:relative;height:83px;border-radius:7px;background:var(--paper)}
 #plot:empty {display:grid;place-content:center;color:var(--muted)}
 #plot:empty:before {content:"No recorded time in this range"}
-#plot .piece {position:absolute;height:100%;top:0;cursor:crosshair}
+#plot .piece {position:absolute;height:100%;top:0}
 #plot .piece:hover {filter:brightness(1.09)}
 #plot .piece.split {box-shadow:inset 1px 0 color-mix(in srgb,var(--panel) 60%,transparent)}
 #plot .marker {position:absolute;top:-22px;transform:translateX(-50%);font-size:12px;padding:0}
@@ -59,19 +62,21 @@ article {padding:21px 24px 16px}
 .cursor:after {content:"";position:absolute;bottom:-4px;left:-4px;width:10px;height:10px;border-radius:50%;background:var(--ink)}
 #axis {position:relative;height:20px;margin-top:9px;color:var(--muted);font-size:11px}
 #axis span {position:absolute;transform:translateX(-50%)}
-#axis span:first-child {transform:none}
-#axis span:last-child {transform:translateX(-100%)}
+#axis .first {transform:none}
+#axis .last {transform:translateX(-100%)}
+#axis .tick:before {content:"";position:absolute;top:-9px;left:50%;height:5px;width:1px;background:var(--muted)}
 .legend {flex-wrap:wrap;gap:9px 18px;margin:18px 0}
 .legend .item,.legend small {font-size:12px}
 .detail {border-top:1px solid var(--edge);padding-top:15px;min-height:70px}
 #description {flex:1;min-width:0;overflow-wrap:anywhere}
 #description p {margin-top:3px;font-weight:500}
-#plot.daily {display:flex;gap:5px;height:148px;background:none;margin-top:20px}
+#viewport.daily {padding-top:20px}
+.daily #plot {display:flex;gap:5px;height:148px;background:none}
 .day {display:flex;flex-direction:column-reverse;align-items:stretch;flex:1;min-width:0;padding:0;
   border-radius:4px;overflow:hidden;background:var(--paper)}
 .day:hover {filter:brightness(.93)}
-#axis.daily {display:flex;gap:5px}
-#axis.daily div {flex:1;text-align:center}
+.daily #axis {display:flex;gap:5px}
+.daily #axis div {flex:1;text-align:center}
 footer {display:flex;gap:12px;flex-wrap:wrap;margin:15px 2px}
 #failure {padding:15px;background:var(--soft);border-radius:10px}
 [hidden] {display:none!important}
@@ -81,7 +86,7 @@ footer {display:flex;gap:12px;flex-wrap:wrap;margin:15px 2px}
   .metric {padding:12px 10px}
   .metric small {font-size:11px}
   article {padding:16px}
-  #plot.daily,#axis.daily {gap:2px}
+  .daily #plot,.daily #axis {gap:2px}
 }
 </style>
 <header>
@@ -120,8 +125,10 @@ footer {display:flex;gap:12px;flex-wrap:wrap;margin:15px 2px}
   </section>
   <article>
     <div class="row"><h2 id="heading"></h2><small id="hint"></small></div>
-    <div id="plot"></div>
-    <div id="axis"></div>
+    <div id="viewport">
+      <div id="plot"></div>
+      <div id="axis"></div>
+    </div>
     <div class="legend" id="legend"></div>
     <div class="detail">
       <button class="arrow" id="prev" aria-label="Previous interval">‹</button>
@@ -141,6 +148,11 @@ const notes = {paused:"Watching paused", snoozed:"Watching snoozed", away:"Idle,
   off:"Panopticon was closed", distracted:"Off task"};
 const SECOND = 1000, MINUTE = 60, HOUR = 60 * MINUTE, REFRESH_MS = 10 * SECOND;
 const shortSpans = {quarter: 15 * MINUTE, hour: HOUR};
+const MIN_SPAN = 10, MAX_SPAN = 24 * HOUR;
+const DRAG_THRESHOLD = 4, PIXELS_PER_DOUBLING = 300, LINE_PIXELS = 16;
+const TICK_STEPS = [1,2,5,10,15,30,MINUTE,2*MINUTE,5*MINUTE,10*MINUTE,15*MINUTE,
+  30*MINUTE,HOUR,2*HOUR,3*HOUR,4*HOUR,6*HOUR];
+const TICK_SPACING = 85;
 const date = t => new Date(t * SECOND);
 const seconds = d => d.getTime() / SECOND;
 const now = () => Date.now() / SECOND;
@@ -168,7 +180,8 @@ function node(parent, tag, text, cls) {
 function color(el, state) { el.style.background = "var(--"+state+")"; }
 function percent(value) { return value*100+"%"; }
 let mode = "day", anchor = null, selected = null, start, end, data;
-let rows = [];
+let rows = [], reminders = [], loadedStart, loadedEnd;
+const grouped = () => mode==="week" || mode==="month";
 const midpoint = ([a,b]) => (a+b)/2;
 // Calendar boundaries use local dates so a DST change does not shift the next day.
 function shift(t, n, unit) {
@@ -195,9 +208,15 @@ function bounds(current) {
 }
 function refresh() {
   const current = now();
-  bounds(current);
-  if (end>=current) anchor = null;
-  window.webkit.messageHandlers.history.postMessage([start,end,mode!=="month" && mode!=="week"]);
+  if (mode!=="custom") {
+    bounds(current);
+    if (end>=current) anchor = null;
+  }
+  // Keep neighboring intervals ready for smooth pans. Daily summaries stay unpadded.
+  const padding = grouped() ? 0 : Math.max(HOUR,(end-start)/2);
+  loadedStart = start-padding;
+  loadedEnd = end+padding;
+  window.webkit.messageHandlers.history.postMessage([loadedStart,loadedEnd,!grouped()]);
 }
 function navigate(unit, t, point=null) {
   mode = unit;
@@ -213,6 +232,11 @@ $("scale").onclick = e => {
   navigate(unit,point,point);
 };
 function pan(n) {
+  if (mode==="custom") {
+    const span = end-start;
+    setRange(Math.max(data.first,Math.min(now()-span,start+n*span)),span);
+    return;
+  }
   navigate(mode,shift(shortSpans[mode] ? (start+end)/2 : start,n,mode));
 }
 $("back").onclick = () => pan(-1);
@@ -221,6 +245,67 @@ $("today").onclick = () => navigate("day",null);
 $("calendar").onchange = e => {
   if (e.target.value) navigate("day", seconds(new Date(e.target.value+"T12:00:00")));
 };
+
+const viewport = $("viewport");
+let frame, drag;
+function setRange(left,span) {
+  // Keep some recorded time in reach, including when history is shorter than the view.
+  start = Math.max(data.first-span+1,Math.min(now()-1,left));
+  end = start+span;
+  mode = "custom";
+  anchor = (start+end)/2;
+  if (frame) return;
+  frame = requestAnimationFrame(()=>{
+    frame = null;
+    if (mode!=="custom") return;
+    if (start<loadedStart || end>loadedEnd) refresh();
+    else render(data);
+  });
+}
+viewport.addEventListener("wheel", e=>{
+  if (grouped() || !data) return;
+  e.preventDefault();
+  if (drag) return;
+  const box = viewport.getBoundingClientRect();
+  const span = end-start;
+  const unit = e.deltaMode===WheelEvent.DOM_DELTA_LINE ? LINE_PIXELS :
+               e.deltaMode===WheelEvent.DOM_DELTA_PAGE ? box.width : 1;
+  // macOS can deliver Shift-wheel as horizontal movement already.
+  if (e.shiftKey || Math.abs(e.deltaX)>Math.abs(e.deltaY)) {
+    setRange(start+(e.deltaX || e.deltaY)*unit*span/box.width,span);
+    return;
+  }
+  const zoomed = Math.min(MAX_SPAN,Math.max(MIN_SPAN,span*2**(e.deltaY*unit/PIXELS_PER_DOUBLING)));
+  if (zoomed===span) return;
+  // The same instant stays at the pointer's fractional position after scaling.
+  const fraction = (e.clientX-box.left)/box.width;
+  setRange(start+fraction*(span-zoomed),zoomed);
+},{passive:false});
+
+viewport.onpointerdown = e=>{
+  if (grouped() || e.button!==0 || !e.isPrimary) return;
+  drag = {x:e.clientX, start, span:end-start, id:e.pointerId, moved:false};
+};
+viewport.onpointermove = e=>{
+  if (!drag || drag.id!==e.pointerId) return;
+  const dx = e.clientX-drag.x;
+  if (!drag.moved) {
+    // Leave ordinary clicks on intervals and reminder buttons alone.
+    if (Math.abs(dx)<DRAG_THRESHOLD) return;
+    drag.moved = true;
+    viewport.setPointerCapture(e.pointerId);
+    viewport.classList.add("dragging");
+  }
+  setRange(drag.start-dx*drag.span/viewport.getBoundingClientRect().width,drag.span);
+};
+function endDrag() {
+  drag = null;
+  viewport.classList.remove("dragging");
+}
+viewport.onpointerup = viewport.onpointercancel = viewport.onlostpointercapture = endDrag;
+viewport.onpointerleave = ()=>{ if (!drag?.moved) endDrag(); };
+window.addEventListener("blur",endDrag);
+
 function clip(source, a, b) {
   return source.filter(r=>r[0]<b && r[1]>a).map(([x,y,...rest])=>[Math.max(x,a),Math.min(y,b),...rest]);
 }
@@ -238,7 +323,7 @@ function summary() {
   $("distracted").textContent = duration(sums.distracted);
   $("waiting").textContent = duration(waiting)+" waiting";
   $("episodes").textContent = episodes===1 ? "1 interval" : episodes+" intervals";
-  $("count").textContent = data.reminders.length;
+  $("count").textContent = reminders.length;
   $("legend").replaceChildren();
   for (const [state,label] of Object.entries(names)) {
     if (!sums[state] && !["productive","distracted"].includes(state)) continue;
@@ -265,17 +350,26 @@ function timeline() {
       select(Math.max(a, Math.min(b-.001, start+(e.clientX-box.left)/box.width*(end-start))));
     };
   }
-  for (const t of data.reminders) {
+  for (const t of reminders) {
     const marker = node($("plot"),"button","◆","marker");
     marker.style.left = position(t);
     marker.title = "Reminder sent at "+clock(t,true);
     marker.onclick = () => select(t);
   }
-  const ticks = mode==="quarter" ? 5 : 6;
-  for (let i=0; i<=ticks; i++) {
-    const t = start+(end-start)*i/ticks;
-    const tick = node($("axis"),"span",mode==="day" && i===ticks ? "24:00" : clock(t));
-    tick.style.left = position(t);
+  if (mode==="custom") {
+    // Snap tick marks to the clock so they travel with the intervals during a drag.
+    const spacing = TICK_SPACING*(end-start)/viewport.clientWidth;
+    const step = TICK_STEPS.find(s=>s>=spacing) ?? TICK_STEPS.at(-1);
+    for (let t=Math.ceil(start/step)*step; t<=end; t+=step) {
+      node($("axis"),"span",clock(t,step<MINUTE),"tick").style.left = position(t);
+    }
+  } else {
+    const ticks = mode==="quarter" ? 5 : 6;
+    for (let i=0; i<=ticks; i++) {
+      const t = start+(end-start)*i/ticks;
+      const label = mode==="day" && i===ticks ? "24:00" : clock(t);
+      node($("axis"),"span",label,i===0 ? "first" : i===ticks ? "last" : "").style.left = position(t);
+    }
   }
   select(selected);
 }
@@ -299,7 +393,7 @@ function select(t) {
   const point = selected ?? (a+b)/2;
   const cursor = node($("plot"),"span",null,"cursor");
   cursor.style.left = percent((point-start)/(end-start));
-  const times = data.reminders.filter(r=>a<=r&&r<b).map(r=>clock(r,true));
+  const times = reminders.filter(r=>a<=r&&r<b).map(r=>clock(r,true));
   const info = node(detail,"div",null,"item");
   color(node(info,"i",null,"dot"),state);
   node(info,"small",names[state]+" · "+clock(a,true)+" – "+clock(b,true)+" · "+duration(b-a));
@@ -336,7 +430,8 @@ function render(result) {
     return;
   }
   rows = clip(data.rows,start,end);
-  const grouped = mode==="week" || mode==="month";
+  reminders = data.reminders.filter(t=>t>=start && t<end);
+  const dailyView = grouped();
   $("updated").textContent = "Updated "+clock(data.now,true);
   $("since").textContent = "History since "+longDate(data.first)+" at "+clock(data.first);
   $("calendar").value = inputDate(Math.min(end-1,data.now));
@@ -346,22 +441,21 @@ function render(result) {
       : mode==="week" || inputDate(start)!==inputDate(end-1) ?
         format(start,{month:"short",day:"numeric"})+" – "+longDate(end-1) : longDate(start);
   $("back").disabled = start<=data.first;
-  $("forward").disabled = anchor===null;
+  $("forward").disabled = end>=data.now;
   for (const button of $("scale").children) button.setAttribute("aria-pressed",button.dataset.mode===mode);
-  $("heading").textContent = grouped ? "Daily breakdown" : "Timeline";
-  $("hint").textContent = grouped ? "Select a day to zoom in" : "Select an interval to inspect it";
-  document.querySelector(".detail").hidden = grouped;
-  for (const id of ["plot","axis"]) {
-    $(id).replaceChildren();
-    $(id).classList.toggle("daily",grouped);
-  }
+  $("heading").textContent = dailyView ? "Daily breakdown" : mode==="custom" ? "Timeline · "+duration(Math.round(end-start)) : "Timeline";
+  $("hint").textContent = dailyView ? "Select a day to zoom in" : "Click to inspect · Wheel to zoom · Drag or Shift + wheel to pan";
+  document.querySelector(".detail").hidden = dailyView;
+  viewport.classList.toggle("daily",dailyView);
+  $("plot").replaceChildren();
+  $("axis").replaceChildren();
   summary();
-  if (grouped) daily();
+  if (dailyView) daily();
   else timeline();
 }
 refresh();
 setInterval(()=>{
-  if (!document.hidden && (!data || anchor===null)) refresh();
+  if (!document.hidden && !drag && (!data || anchor===null || end>=data.now)) refresh();
 },REFRESH_MS);
 </script>
 </html>

@@ -24,7 +24,9 @@ The starter goal covers coding, email, office work, learning, and research. Chan
 
 ## View your focus history
 
-Choose **View Analytics…** from the eye menu. Select an interval to see its duration and any productive activity label. Zoom to 15 minutes, an hour, or a day. Week and month views show daily totals, and selecting a day opens its timeline. Diamonds mark reminders. A distraction can last through several checks without another reminder.
+Choose **View Analytics…** from the eye menu. Click an interval to see its duration and any productive activity label. Diamonds mark reminders. A distraction can last through several checks without another reminder.
+
+Scroll over the timeline to zoom around the pointer, from 10 seconds to 24 hours. Drag left or right, hold **Shift** while scrolling, or scroll horizontally to pan. Use the presets to return to 15 minutes, an hour, or a day. Week and month views show daily totals. Select a day to open its timeline.
 
 **Focus rate** is productive time divided by productive plus distracted time. Waiting for an active agent or build counts as productive and is shown separately within that total. Paused, snoozed, away (idle, locked, or asleep), off, uncertain, and unknown time all stay out of the calculation.
 
