@@ -20,6 +20,8 @@ Describe your goal in plain English. Here's one for a debugging session.
 
 The same site can be useful one minute and a distraction the next. Panopticon looks at what you're doing and gives you the benefit of the doubt when it's unclear.
 
+Reading or replying to people in texts, group chats, and direct messages counts as productive time labeled **Social**, whatever your goal. You can catch up on a WhatsApp group or read X DMs without a reminder. Scrolling the X or Reddit feed and reading the news still count as distractions.
+
 The starter goal covers coding, email, office work, learning, and research. Change it anytime from the **eye in the menu bar**. Taking a break? Snooze for 5 minutes or pause until you're ready. Both survive a restart.
 
 ## View your focus history

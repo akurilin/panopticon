@@ -12,7 +12,6 @@ from dataclasses import replace
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from typing import Callable
-from urllib.parse import urlparse
 
 import httpx
 import objc
@@ -740,16 +739,8 @@ class FocusWatcher:
         should_notify = decision.should_notify
         if should_notify and not force:
             now_focus = get_focus_context(include_system_title=False)
-            same_app = now_focus.app == focus.app
-            same_domain = (
-                same_app
-                and bool(focus.browser_url)
-                and urlparse(now_focus.browser_url).netloc == urlparse(focus.browser_url).netloc
-            )
-            if (
-                not same_app
-                and now_focus.app not in ("Unknown", "Panopticon")
-            ) or (same_app and bool(focus.browser_url) and not same_domain):
+            # A feed and DMs can share a domain. Drop the old nudge after a page change.
+            if now_focus.key != focus.key and now_focus.app not in ("Unknown", "Panopticon"):
                 self.logger.info(
                     "event=toast_suppressed from=%r to=%r",
                     focus.key,

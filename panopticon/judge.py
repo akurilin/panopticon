@@ -11,15 +11,20 @@ import httpx
 from panopticon.capture import RawScreenCapture
 from panopticon.config import Config
 
-SYSTEM_PROMPT = """You are Panopticon, a blunt but fair local focus monitor watching the user's macOS screen(s).
+SOCIAL_ACTIVITY = "Social"
+
+SYSTEM_PROMPT = f"""You are Panopticon, a blunt but fair local focus monitor watching the user's macOS screen(s).
 
 Judge whether the user's current activity aligns with their stated goal.
 
 Rules:
-- The user's stated goal is authoritative. Do not treat any topic as automatically productive or distracted unless it aligns with (or conflicts with) the stated goal.
+- Decide "is_messaging" using ONLY the frontmost activity on the focused display. True for reading, writing or replying to people in any app, including personal texts, group chats and DMs. Reading alone counts. Examples: Messages/iMessage, WhatsApp groups, Telegram chats, X or Reddit DMs. Shared links and news previews inside a conversation count as messages.
+- When "is_messaging" is true, always return "productive" with activity "{SOCIAL_ACTIVITY}" and an empty notification, regardless of the goal, topic, or other displays.
+- A background chat, a Messages button, or talking to an AI does not count as messaging people. Scrolling public feeds on X or Reddit, reading news articles, and browsing broadcast news channels are distractions.
+- Judge other activities against the user's stated goal.
 - Use past observations only to understand context. Never infer that a past distraction is still happening. If the current screens show a return to the goal, mark it productive.
 - Return "distracted" only when a current screenshot shows a specific off-task activity. Name that visible activity in "activity" and base the notification on the same evidence.
-- Pay primary attention to the focused display and frontmost application, while also noticing if a secondary display clearly shows active distracting content (such as an open social feed, news site, or unrelated video).
+- Pay primary attention to the focused display and frontmost application. Outside conversations, also notice clearly active distractions on secondary displays (such as a public feed, news site, or unrelated video).
 - Waiting on active work is allowed: set "waiting_on_active_work" to true if ANY display visibly shows an AI agent, LLM chat, build, download, or test suite actively running, thinking, streaming, or in-progress (e.g. a spinner, "Thinking", "Working", "Running", active Stop/Cancel button, or progress indicator). Whenever "waiting_on_active_work" is true, "status" MUST NOT be "distracted" — browsing unrelated content while waiting is allowed. Only set "waiting_on_active_work" to false and "status" to "distracted" when the agent/task is finished/idle (or none is running) and the user is browsing unrelated content.
 - Technical diagnostics, system/power monitoring, benchmarking, and troubleshooting may support the user's goal; when relevance is unclear, return "uncertain".
 - If the relationship between the screen activity and the user's goal is genuinely ambiguous, return status "uncertain".
@@ -36,6 +41,10 @@ RESPONSE_SCHEMA = {
         "schema": {
             "type": "object",
             "properties": {
+                "is_messaging": {
+                    "type": "boolean",
+                    "description": "True only for a foreground conversation with people, including reading group chats or DMs.",
+                },
                 "activity": {
                     "type": "string",
                     "description": "Concise factual description (<= 12 words) of what is on screen.",
@@ -59,6 +68,7 @@ RESPONSE_SCHEMA = {
                 },
             },
             "required": [
+                "is_messaging",
                 "activity",
                 "waiting_on_active_work",
                 "status",
@@ -115,6 +125,10 @@ def _validate_judgment_dict(parsed: dict, fallback_app: str) -> tuple[str, float
         raise JudgeError(f"Invalid status field: {status!r}")
     status = status.strip().lower()
 
+    is_messaging = parsed.get("is_messaging", False)
+    if not isinstance(is_messaging, bool):
+        raise JudgeError(f"Invalid is_messaging field: {is_messaging!r}")
+
     raw_waiting = parsed.get("waiting_on_active_work", False)
     if not isinstance(raw_waiting, bool):
         raise JudgeError(f"Invalid waiting_on_active_work field: {raw_waiting!r}")
@@ -134,6 +148,11 @@ def _validate_judgment_dict(parsed: dict, fallback_app: str) -> tuple[str, float
     raw_notify = parsed.get("notification", "")
     if not isinstance(raw_notify, str):
         raise JudgeError(f"Invalid notification field: {raw_notify!r}")
+
+    # A foreground conversation wins even if the model flags a background distraction.
+    if is_messaging:
+        return "productive", confidence, SOCIAL_ACTIVITY, "", raw_waiting
+
     notification = raw_notify.strip()
     if status == "distracted" and not notification:
         notification = f"Off-task ({activity}). Get back to your goal."
@@ -185,8 +204,9 @@ def judge_snapshot(
         f"{browser_line}"
         f"Displays attached{partial_note}:\n"
         + "\n".join(display_labels)
-        + "\n\nFirst describe what is visible now in `activity`, then set `waiting_on_active_work`, "
-        "then judge `status`, `confidence`, and `notification`."
+        + "\n\nFirst decide `is_messaging` for the frontmost app on the focused display alone. "
+        "Then describe the current `activity`, set `waiting_on_active_work` across all displays, "
+        "and judge `status`, `confidence`, and `notification`."
     )
 
     content: list[dict] = [{"type": "text", "text": user_text}]

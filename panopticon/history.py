@@ -8,6 +8,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
+from panopticon.judge import SOCIAL_ACTIVITY
 from panopticon.policy import UserMode, Verdict, WatcherState
 
 HISTORY_PATH = Path.home() / "Library/Application Support/Panopticon/history.sqlite3"
@@ -26,8 +27,10 @@ def activity_state(state: WatcherState) -> tuple[str, str | None, bool]:
     if state.monitoring_unavailable or state.verdict == Verdict.NONE:
         return UNKNOWN, None, False
     if state.verdict == Verdict.PRODUCTIVE:
-        # The waiting override can allow unrelated browsing. Keep that detail private.
-        label = "Waiting for active work" if state.waiting_on_active_work else state.activity
+        # Hide browsing details while waiting, but keep the generic Social label.
+        label = state.activity
+        if state.waiting_on_active_work and label != SOCIAL_ACTIVITY:
+            label = "Waiting for active work"
         return state.verdict.value, label, state.waiting_on_active_work
     return state.verdict.value, None, False
 
