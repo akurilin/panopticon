@@ -1,0 +1,258 @@
+from __future__ import annotations
+
+import subprocess
+
+import AppKit
+import Foundation
+import objc
+from PyObjCTools import AppHelper
+import rumps
+
+from panopticon.config import Config, DEFAULT_LOG_DIR
+from panopticon.model_menu import ModelMenu
+from panopticon.policy import UserMode, derive_presentation
+from panopticon.toast import ASSETS_DIR, ToastManager
+from panopticon.watcher import FocusWatcher
+
+
+def _icon_path(variant: str) -> str | None:
+    # rumps opens one file at 20 points. Give AppKit the full Retina artwork.
+    path = ASSETS_DIR / f"eye_{variant}@2x.png"
+    return str(path) if path.exists() else None
+
+
+def _truncate(text: str, limit: int = 58) -> str:
+    clean = " ".join(text.split())
+    return clean if len(clean) <= limit else clean[: limit - 1] + "…"
+
+
+class _SystemPowerObserver(Foundation.NSObject):
+    """Receives native macOS screen lock/unlock and display/system sleep/wake notifications."""
+
+    def initWithWatcher_(self, watcher: FocusWatcher):
+        self = objc.super(_SystemPowerObserver, self).init()
+        if self is None:
+            return None
+        self._watcher = watcher
+        return self
+
+    def screenLocked_(self, _notif) -> None:
+        self._watcher.set_screen_locked(True)
+
+    def screenUnlocked_(self, _notif) -> None:
+        self._watcher.set_screen_locked(False)
+
+    def screensSlept_(self, _notif) -> None:
+        self._watcher.set_displays_asleep(True)
+
+    def screensWoke_(self, _notif) -> None:
+        self._watcher.set_displays_asleep(False)
+
+
+class PanopticonApp(rumps.App):
+    """macOS menu bar interface for Panopticon."""
+
+    def __init__(self, config: Config, config_mtime: float) -> None:
+        initial_variant = "loading"
+        initial_icon = _icon_path(initial_variant)
+        super().__init__(
+            "Panopticon",
+            title=None if initial_icon else "👁",
+            icon=initial_icon,
+            template=False,
+            quit_button=None,
+        )
+        self._current_variant = initial_variant
+        self.config = config
+        self.watcher = FocusWatcher(
+            config=config,
+            config_mtime=config_mtime,
+            notify_cb=self._dispatch_toast,
+        )
+        self.toasts = ToastManager(on_snooze=self.watcher.snooze)
+
+        self.status_item = rumps.MenuItem("Status: Starting...")
+        self.status_item.set_callback(None)
+
+        self.context_preview_item = rumps.MenuItem(f"Goal: {_truncate(self.config.context, 48)}")
+        self.context_preview_item.set_callback(None)
+
+        self.models = ModelMenu(self.watcher)
+
+        self.timing_item = rumps.MenuItem("Last check: waiting...")
+        self.timing_item.set_callback(None)
+
+        self.pause_item = rumps.MenuItem("Pause Watching", callback=self._toggle_pause)
+        self.check_now_item = rumps.MenuItem("Check Now", callback=self._check_now)
+        self.set_context_item = rumps.MenuItem(
+            "Set Current Context / Goal…", callback=self._edit_context
+        )
+        self.snooze_item = rumps.MenuItem("Snooze 15 Minutes", callback=self._snooze_15)
+        self.test_notify_item = rumps.MenuItem("Test Notification", callback=self._test_notification)
+        self.open_logs_item = rumps.MenuItem("Open Logs Folder", callback=self._open_logs)
+        self.open_config_item = rumps.MenuItem("Open config.json", callback=self._open_config)
+        self.quit_item = rumps.MenuItem("Quit Panopticon", callback=self._quit)
+
+        self.menu = [
+            self.status_item,
+            self.context_preview_item,
+            self.models.menu,
+            self.timing_item,
+            None,
+            self.set_context_item,
+            self.check_now_item,
+            self.pause_item,
+            self.snooze_item,
+            None,
+            self.test_notify_item,
+            self.open_logs_item,
+            self.open_config_item,
+            None,
+            self.quit_item,
+        ]
+
+        self._power_observer = _SystemPowerObserver.alloc().initWithWatcher_(self.watcher)
+        self._register_power_observers()
+
+        rumps.events.before_quit.register(self._cleanup)
+        # Show the restored mode immediately and keep paused launches quiet.
+        self._refresh_ui(None)
+        self.watcher.start()
+        if self.watcher.snapshot().mode == UserMode.RUNNING:
+            self._dispatch_toast(
+                f"Watching your screens every {self.config.interval_seconds}s.",
+                "Panopticon",
+                "Active",
+                "info",
+                sound=None,
+                duration=4.0,
+            )
+
+    def _dispatch_toast(
+        self,
+        message: str,
+        title: str = "Panopticon",
+        subtitle: str = "Focus check",
+        style: str = "alert",
+        sound: str | None = "__default__",
+        duration: float = 8.0,
+    ) -> None:
+        """Thread-safe dispatch to AppKit main thread via AppHelper.callAfter (no polling timer)."""
+        resolved_sound = (
+            self.watcher.current_notification_sound() if sound == "__default__" else sound
+        )
+        AppHelper.callAfter(
+            self.toasts.show,
+            message=message,
+            title=title,
+            subtitle=subtitle,
+            style=style,
+            sound=resolved_sound,
+            duration=duration,
+        )
+
+    @rumps.timer(1)
+    def _refresh_ui(self, _sender) -> None:
+        snap = self.watcher.snapshot()
+        variant, status_line, server_line = derive_presentation(snap)
+
+        if variant != self._current_variant:
+            icon = _icon_path(variant)
+            if icon:
+                self.icon = icon
+                self.title = None
+            else:
+                self.title = "👁"
+            self._current_variant = variant
+
+        self.status_item.title = f"Status: {_truncate(status_line, 56)}"
+        self.context_preview_item.title = f"Goal: {_truncate(self.watcher.current_context(), 48)}"
+        self.models.tick(_truncate(server_line, 56), snap.mode == UserMode.RUNNING)
+        if snap.last_timing_summary:
+            self.timing_item.title = (
+                f"Last check: {snap.last_inference_time} ({snap.last_timing_summary})"
+            )
+        else:
+            self.timing_item.title = "Last check: waiting..."
+        self.pause_item.title = (
+            "Pause Watching" if snap.mode == UserMode.RUNNING else "Resume Watching"
+        )
+
+    def _edit_context(self, _sender) -> None:
+        AppKit.NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
+        win = rumps.Window(
+            message=(
+                "Describe what you're generally working on right now.\n"
+                "Panopticon saves this to config.json and uses it to judge whether "
+                "what's on your screen is productive or a distraction."
+            ),
+            title="Panopticon — Current Context / Goal",
+            default_text=self.watcher.current_context(),
+            ok="Save",
+            cancel="Cancel",
+            dimensions=(440, 120),
+        )
+        response = win.run()
+        if response.clicked and response.text.strip():
+            self.watcher.update_context(response.text.strip())
+            self.context_preview_item.title = f"Goal: {_truncate(self.watcher.current_context(), 48)}"
+
+    def _toggle_pause(self, _sender) -> None:
+        snap = self.watcher.snapshot()
+        self.watcher.set_paused(snap.mode == UserMode.RUNNING)
+
+    def _check_now(self, _sender) -> None:
+        self.watcher.trigger_now()
+
+    def _snooze_15(self, _sender) -> None:
+        self.watcher.snooze()
+
+    def _test_notification(self, _sender) -> None:
+        self._dispatch_toast(
+            "The feed can wait. Close the tab and get back to your task.",
+            "Panopticon",
+            "Focus check",
+            "alert",
+        )
+
+    def _open_logs(self, _sender) -> None:
+        DEFAULT_LOG_DIR.mkdir(parents=True, exist_ok=True)
+        subprocess.Popen(["open", str(DEFAULT_LOG_DIR)])
+
+    def _open_config(self, _sender) -> None:
+        subprocess.Popen(["open", str(Config.config_path())])
+
+    def _register_power_observers(self) -> None:
+        dnc = Foundation.NSDistributedNotificationCenter.defaultCenter()
+        dnc.addObserver_selector_name_object_(
+            self._power_observer, "screenLocked:", "com.apple.screenIsLocked", None
+        )
+        dnc.addObserver_selector_name_object_(
+            self._power_observer, "screenUnlocked:", "com.apple.screenIsUnlocked", None
+        )
+
+        wnc = AppKit.NSWorkspace.sharedWorkspace().notificationCenter()
+        for name, sel in (
+            (AppKit.NSWorkspaceScreensDidSleepNotification, "screensSlept:"),
+            (AppKit.NSWorkspaceScreensDidWakeNotification, "screensWoke:"),
+            (AppKit.NSWorkspaceWillSleepNotification, "screensSlept:"),
+            (AppKit.NSWorkspaceDidWakeNotification, "screensWoke:"),
+        ):
+            wnc.addObserver_selector_name_object_(self._power_observer, sel, name, None)
+
+    def _cleanup(self) -> None:
+        try:
+            Foundation.NSDistributedNotificationCenter.defaultCenter().removeObserver_(
+                self._power_observer
+            )
+            AppKit.NSWorkspace.sharedWorkspace().notificationCenter().removeObserver_(
+                self._power_observer
+            )
+        except Exception:
+            pass
+        self.toasts.dismiss()
+        self.watcher.stop()
+
+    def _quit(self, _sender) -> None:
+        self._cleanup()
+        rumps.quit_application()
