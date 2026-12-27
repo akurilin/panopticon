@@ -22,6 +22,16 @@ The same site can be useful one minute and a distraction the next. Panopticon lo
 
 The starter goal covers coding, email, office work, learning, and research. Change it anytime from the **eye in the menu bar**. Taking a break? Snooze for 5 minutes or pause until you're ready. Both survive a restart.
 
+## View your focus history
+
+Choose **View Analytics…** from the eye menu. Select an interval to see its duration and any productive activity label. Zoom to 15 minutes, an hour, or a day. Week and month views show daily totals, and selecting a day opens its timeline. Diamonds mark reminders. A distraction can last through several checks without another reminder.
+
+**Focus rate** is productive time divided by productive plus distracted time. Waiting for an active agent or build counts as productive and is shown separately within that total. Paused, snoozed, away (idle, locked, or asleep), off, uncertain, and unknown time all stay out of the calculation.
+
+Durations are estimates. Panopticon carries each judgment forward between checks. It marks time as unknown while waiting for a reliable check and estimates when the app was off from the last quit or checkpoint. The app checkpoints every 30 seconds while awake. Blank space falls outside recorded history.
+
+History starts on first launch with analytics. The local database at `~/Library/Application Support/Panopticon/history.sqlite3` keeps intervals, productive labels, and reminder times until you delete it. Labels can include private details about your work. To clear this history, quit Panopticon and delete the database. Diagnostic logs are separate.
+
 ## Get started
 
 You'll need macOS, Apple's Command Line Tools (`xcode-select --install`), and [Homebrew](https://brew.sh/) or [uv](https://docs.astral.sh/uv/).

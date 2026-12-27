@@ -8,6 +8,7 @@ import objc
 from PyObjCTools import AppHelper
 import rumps
 
+from panopticon.analytics import AnalyticsWindow
 from panopticon.config import Config, DEFAULT_LOG_DIR
 from panopticon.model_menu import ModelMenu
 from panopticon.policy import UserMode, derive_presentation
@@ -78,6 +79,7 @@ class PanopticonApp(rumps.App):
         self.context_preview_item.set_callback(None)
 
         self.models = ModelMenu(self.watcher)
+        self.analytics = None
 
         self.timing_item = rumps.MenuItem("Last check: waiting...")
         self.timing_item.set_callback(None)
@@ -99,6 +101,7 @@ class PanopticonApp(rumps.App):
             self.models.menu,
             self.timing_item,
             None,
+            rumps.MenuItem("View Analytics…", callback=self._open_analytics),
             self.set_context_item,
             self.check_now_item,
             self.pause_item,
@@ -218,6 +221,11 @@ class PanopticonApp(rumps.App):
     def _open_logs(self, _sender) -> None:
         DEFAULT_LOG_DIR.mkdir(parents=True, exist_ok=True)
         subprocess.Popen(["open", str(DEFAULT_LOG_DIR)])
+
+    def _open_analytics(self, _sender) -> None:
+        if self.analytics is None:
+            self.analytics = AnalyticsWindow.alloc().initWithHistory_(self.watcher.history)
+        self.analytics.show()
 
     def _open_config(self, _sender) -> None:
         subprocess.Popen(["open", str(Config.config_path())])

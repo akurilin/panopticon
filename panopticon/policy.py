@@ -34,9 +34,17 @@ class WatcherState:
     idle_seconds: int = 0
     error_message: str = ""
     verdict: Verdict = Verdict.NONE
+    waiting_on_active_work: bool = False
     activity: str = "Starting up..."
     last_inference_time: str = "never"
     last_timing_summary: str = ""
+
+    @property
+    def monitoring_unavailable(self) -> bool:
+        return (
+            self.is_idle or self.screen_inactive or bool(self.error_message)
+            or self.router_state not in (RouterState.READY, RouterState.IDLE_READY)
+        )
 
 
 @dataclass(frozen=True)

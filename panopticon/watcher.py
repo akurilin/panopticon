@@ -29,6 +29,7 @@ from panopticon.capture import (
     per_display_diffs,
 )
 from panopticon.config import Config, DEFAULT_LOG_DIR, save_json
+from panopticon.history import History
 from panopticon.judge import JudgeError, Judgment, judge_snapshot
 from panopticon.policy import UserMode, Verdict, WatcherState, decide_notification
 from panopticon.server import RouterClient, RouterState
@@ -40,6 +41,7 @@ _ASSERTION_CACHE_SECONDS = 30.0
 _PRODUCTIVE_CACHE_TTL_SECONDS = 120.0
 _STATIC_SCREEN_DIFF = 2.0
 _SECONDS_PER_MINUTE = 60
+_WAITING_FOR_CHECK = "Waiting for check…"
 
 
 def _setup_logger() -> logging.Logger:
@@ -109,7 +111,9 @@ class FocusWatcher:
         self._was_idle: bool = False
         self._consecutive_errors: int = 0
         self._blind_notified: bool = False
+        self.history = History()
         self._restore_mode()
+        self.history.record(self._state)
 
     def start(self) -> None:
         if self._thread is not None and self._thread.is_alive():
@@ -123,6 +127,7 @@ class FocusWatcher:
     def stop(self) -> None:
         with self._lock:
             self._generation += 1
+            self.history.close()
         self._stop_event.set()
         self._wake_event.set()
 
@@ -147,11 +152,16 @@ class FocusWatcher:
             self._refresh_snooze_locked()
         self.logger.info("event=mode_restored mode=%s", self._state.mode.value)
 
-    def _set_mode_locked(self, mode: UserMode, until: float = 0.0) -> None:
+    def _set_mode_locked(
+        self, mode: UserMode, until: float = 0.0, *, observed_at: float | None = None,
+    ) -> None:
         self._generation += 1
         self._force_check = False
         self._snooze_until = until
-        self._state = replace(self._state, mode=mode)
+        self._state = replace(
+            self._state, mode=mode, verdict=Verdict.NONE, activity=_WAITING_FOR_CHECK,
+        )
+        self.history.record(self._state, observed_at=observed_at)
         try:
             if mode == UserMode.RUNNING:
                 self._state_path.unlink(missing_ok=True)
@@ -170,13 +180,15 @@ class FocusWatcher:
             return 0.0
         remaining = self._snooze_until - time.time()
         if remaining <= 0:
-            self._set_mode_locked(UserMode.RUNNING)
+            self._set_mode_locked(UserMode.RUNNING, observed_at=self._snooze_until)
             return 0.0
         return remaining
 
     def snapshot(self) -> WatcherState:
         with self._lock:
             remaining = self._refresh_snooze_locked()
+            # The menu timer also checkpoints long uninterrupted intervals, even while paused.
+            self.history.record(self._state)
             if remaining:
                 minutes = math.ceil(remaining / _SECONDS_PER_MINUTE)
                 return replace(self._state, snooze_remaining_min=minutes)
@@ -191,6 +203,7 @@ class FocusWatcher:
         # Drain any in-flight check before changing router residency. Pause/snooze stay independent.
         with self._lock:
             self._generation += 1
+            self._invalidate_verdict_locked()
         try:
             with self._check_lock:
                 if self._stop_event.is_set():
@@ -248,6 +261,7 @@ class FocusWatcher:
             self._needs_eval_reset = True
             was_running = self._state.mode == UserMode.RUNNING
             self._state = replace(self._state, verdict=Verdict.NONE, activity="Goal updated")
+            self.history.record(self._state)
         self.logger.info("event=goal_updated context=%r", cleaned)
         if was_running:
             self._wake_event.set()
@@ -259,6 +273,7 @@ class FocusWatcher:
 
     def set_screen_locked(self, locked: bool) -> None:
         with self._lock:
+            self._refresh_snooze_locked()
             if self._screen_locked == locked:
                 return
             self._screen_locked = locked
@@ -271,12 +286,15 @@ class FocusWatcher:
                 screen_inactive=inactive,
                 screen_inactive_reason=reason,
             )
+            self._invalidate_verdict_locked()
         self.logger.info("event=%s", "screen_locked" if locked else "screen_unlocked")
         if not inactive:
             self._wake_event.set()
 
     def set_displays_asleep(self, asleep: bool) -> None:
         with self._lock:
+            # If the snooze expired during sleep, record the remaining sleep as away.
+            self._refresh_snooze_locked()
             if self._displays_asleep == asleep:
                 return
             self._displays_asleep = asleep
@@ -289,6 +307,7 @@ class FocusWatcher:
                 screen_inactive=inactive,
                 screen_inactive_reason=reason,
             )
+            self._invalidate_verdict_locked()
         self.logger.info("event=%s", "displays_asleep" if asleep else "displays_awake")
         if not inactive:
             self._wake_event.set()
@@ -307,9 +326,31 @@ class FocusWatcher:
         self._last_notify_mono = None
         self._error_backoff_until_mono = 0.0
 
+    def _invalidate_verdict_locked(self) -> None:
+        # Monitoring resumed after a gap. Wait for evidence before crediting time again.
+        self._state = replace(self._state, verdict=Verdict.NONE, activity=_WAITING_FOR_CHECK)
+        self.history.record(self._state)
+
     def _update_state(self, **kwargs) -> None:
         with self._lock:
             self._state = replace(self._state, **kwargs)
+            if self._state.monitoring_unavailable:
+                self._invalidate_verdict_locked()
+            else:
+                self.history.record(self._state)
+
+    def _accept_verdict(
+        self, gen: int, observed_at: float, judgment: Judgment, verdict: Verdict, **kwargs,
+    ) -> bool:
+        with self._lock:
+            if gen != self._generation or self._stop_event.is_set():
+                return False
+            self._state = replace(
+                self._state, verdict=verdict, activity=judgment.activity,
+                waiting_on_active_work=judgment.waiting_on_active_work, **kwargs,
+            )
+            self.history.record(self._state, observed_at=observed_at)
+            return True
 
     def _maybe_reload_config(self) -> Config:
         path = Config.config_path()
@@ -330,6 +371,7 @@ class FocusWatcher:
                     if goal_changed or model_changed:
                         self._generation += 1
                         self._needs_eval_reset = True
+                        self._invalidate_verdict_locked()
                 self.logger.info("event=config_reloaded goal_changed=%s", goal_changed)
                 return reloaded
             return current_cfg
@@ -454,7 +496,7 @@ class FocusWatcher:
         due = self._check_triggers(cfg, now_mono, force, http, gen)
         if due is None:
             return
-        focus, raw, trigger_reason, diffs_str = due
+        focus, raw, trigger_reason, diffs_str, observed_at = due
 
         # 3. Run local VLM inference
         judgment, encode_ms = self._run_judgment(cfg, raw, http, gen)
@@ -462,7 +504,8 @@ class FocusWatcher:
             return
 
         # 4. Commit verdict, telemetry, productive cache, and notifications
-        self._commit_judgment(cfg, focus, raw, judgment, encode_ms, trigger_reason, diffs_str, force)
+        self._commit_judgment(cfg, focus, raw, judgment, encode_ms, trigger_reason, diffs_str,
+                              force, gen, observed_at)
 
     def _check_triggers(
         self,
@@ -471,20 +514,26 @@ class FocusWatcher:
         force: bool,
         http: httpx.Client,
         gen: int,
-    ) -> tuple[FocusContext, RawScreenCapture, str, str] | None:
+    ) -> tuple[FocusContext, RawScreenCapture, str, str, float] | None:
         focus = get_focus_context(include_system_title=False)
         settled = focus.key == self._prev_poll_key
-        no_prior = self._last_judgment is None
+        visual_poll_due = (now_mono - self._last_capture_mono) >= cfg.interval_seconds
 
-        if not settled and not force and not no_prior:
+        if not settled and not force and self._last_judgment is not None:
+            # Repeated app switching can defer checks indefinitely. Stop crediting
+            # the old activity once we've missed a scheduled screen observation.
+            if visual_poll_due:
+                with self._lock:
+                    self._invalidate_verdict_locked()
             if focus.key != self._last_focus_key:
                 self.logger.info("event=focus_settling app=%r url=%r", focus.app, focus.browser_url[:80])
             self._prev_poll_key = focus.key
             return None
         self._prev_poll_key = focus.key
 
+        with self._lock:
+            no_prior = self._last_judgment is None or self._state.verdict == Verdict.NONE
         focus_changed = self._last_focus_key is not None and focus.key != self._last_focus_key
-        visual_poll_due = (now_mono - self._last_capture_mono) >= cfg.interval_seconds
         steady_limit = (
             cfg.steady_distracted_seconds
             if (self._last_judgment is not None and self._last_judgment.status == "distracted")
@@ -521,6 +570,7 @@ class FocusWatcher:
             return None
 
         # Capture raw screens + per-display 32x32 fingerprints before any JPEG encoding
+        observed_at = time.time()
         raw = capture_raw_screens(focus=focus)
         self._last_capture_mono = time.monotonic()
         if raw is None:
@@ -559,7 +609,7 @@ class FocusWatcher:
                     self._last_focus_key = focus.key
                     self._last_judgment = cached_judgment
                     self._last_notify_mono = None
-                    self._update_state(verdict=Verdict.PRODUCTIVE, activity=cached_judgment.activity)
+                    self._accept_verdict(gen, observed_at, cached_judgment, Verdict.PRODUCTIVE)
                     return None
 
         is_confident_productive = (
@@ -603,7 +653,7 @@ class FocusWatcher:
             self._clear_error()
             return None
 
-        return focus, raw, trigger_reason, diffs_str
+        return focus, raw, trigger_reason, diffs_str, observed_at
 
     def _run_judgment(
         self,
@@ -650,6 +700,8 @@ class FocusWatcher:
         trigger_reason: str,
         diffs_str: str,
         force: bool,
+        gen: int,
+        observed_at: float,
     ) -> None:
         emit_mono = time.monotonic()
         self._last_capture_mono = emit_mono
@@ -668,6 +720,12 @@ class FocusWatcher:
             now_mono=emit_mono,
             force=force,
         )
+        if not self._accept_verdict(
+            gen, observed_at, judgment, decision.verdict,
+            last_inference_time=datetime.now().strftime("%H:%M:%S"),
+            last_timing_summary=f"{judgment.infer_ms / 1000.0:.1f}s · {len(raw.images)} disp",
+        ):
+            return
 
         # Remember confident productive frames per focus key (skip if only productive while waiting on an agent)
         if decision.verdict == Verdict.PRODUCTIVE and not judgment.waiting_on_active_work:
@@ -727,6 +785,8 @@ class FocusWatcher:
 
         if should_notify:
             self._last_notify_mono = emit_mono
+            with self._lock:
+                self.history.reminder()
             self.logger.info(
                 "event=toast_fired app=%r url=%r msg=%r",
                 raw.frontmost_app,
@@ -736,10 +796,3 @@ class FocusWatcher:
             self._notify_cb(decision.notification_message, "Panopticon", "Focus check", "alert")
         elif not decision.should_notify:
             self._last_notify_mono = decision.new_last_notify_mono
-
-        self._update_state(
-            verdict=decision.verdict,
-            activity=judgment.activity,
-            last_inference_time=datetime.now().strftime("%H:%M:%S"),
-            last_timing_summary=f"{judgment.infer_ms / 1000.0:.1f}s · {len(raw.images)} disp",
-        )

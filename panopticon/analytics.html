@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Focus history</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --paper:light-dark(#f7f7f5,#191a1c); --panel:light-dark(#fff,#232527);
+  --ink:light-dark(#202426,#f3f4f4); --muted:light-dark(#676e74,#afb5ba);
+  --edge:light-dark(#e2e4e3,#383c40); --soft:light-dark(#f0f2f1,#33373b);
+  --productive:light-dark(#249677,#51c49e); --distracted:light-dark(#e65e46,#ff8269);
+  --paused:#6686d2; --snoozed:#ab81cf; --away:#97a1a9; --uncertain:#d9a444;
+  --off:light-dark(#ced2d5,#555b63);
+  --unknown:repeating-linear-gradient(135deg,var(--soft) 0 3px,var(--away) 3px 4px);
+}
+* {box-sizing:border-box}
+body {margin:0 auto;padding:30px clamp(20px,4vw,54px);max-width:1440px;background:var(--paper);
+  color:var(--ink);font:14px/1.4 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;
+  font-variant-numeric:tabular-nums}
+h1,h2,p {margin:0}
+h1 {font-size:28px;letter-spacing:-.9px;font-weight:650}
+h2 {font-size:16px;font-weight:600}
+small,footer,.sub {font-size:12px;color:var(--muted)}
+header,nav,.row,.detail,.title,.controls,.legend,.item {display:flex;align-items:center;gap:8px}
+header,nav,.row,footer {justify-content:space-between}
+header {margin-bottom:24px}
+.title {gap:12px}
+.live {width:7px;height:7px;border-radius:50%;background:var(--productive)}
+button,input {font:inherit;color:inherit;cursor:pointer}
+button {border:0;background:none;padding:6px 11px;border-radius:6px;font-size:13px;font-weight:500}
+button:hover {background:var(--soft)}
+button:disabled {opacity:.3;cursor:default}
+.controls {gap:3px}
+.picker {position:relative;display:flex;align-items:center;font-size:15px;font-weight:600;gap:5px}
+input {position:absolute;inset:0;width:100%;height:100%;opacity:0}
+input::-webkit-calendar-picker-indicator {position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
+.picker:focus-within {outline:2px solid var(--paused)}
+.switch {padding:3px;background:var(--edge);border-radius:9px;display:flex;gap:1px}
+.switch [aria-pressed=true] {background:var(--panel);box-shadow:0 1px 3px #0001}
+.arrow {font-size:21px;padding:0 9px;height:30px;line-height:1}
+.stats {display:grid;grid-template-columns:repeat(4,1fr);margin:18px 0;gap:12px}
+.metric,article {background:var(--panel);border:1px solid var(--edge);border-radius:14px}
+.metric {padding:16px 18px}
+.value {font-size:clamp(22px,3.3vw,36px);font-weight:550;letter-spacing:-1px;line-height:1.2;margin:8px 0 5px}
+.dot {display:inline-block;width:10px;height:10px;flex-shrink:0;border-radius:3px}
+.item {font-size:13px;font-weight:500;gap:6px}
+article {padding:21px 24px 16px}
+#plot {position:relative;margin:35px 0 0;height:83px;border-radius:7px;background:var(--paper)}
+#plot:empty {display:grid;place-content:center;color:var(--muted)}
+#plot:empty:before {content:"No recorded time in this range"}
+#plot .piece {position:absolute;height:100%;top:0;cursor:crosshair}
+#plot .piece:hover {filter:brightness(1.09)}
+#plot .piece.split {box-shadow:inset 1px 0 color-mix(in srgb,var(--panel) 60%,transparent)}
+#plot .marker {position:absolute;top:-22px;transform:translateX(-50%);font-size:12px;padding:0}
+#plot .cursor {position:absolute;top:0;bottom:0;width:2px;background:var(--ink);
+  transform:translateX(-1px);box-shadow:0 0 0 1px var(--panel);pointer-events:none}
+.cursor:after {content:"";position:absolute;bottom:-4px;left:-4px;width:10px;height:10px;border-radius:50%;background:var(--ink)}
+#axis {position:relative;height:20px;margin-top:9px;color:var(--muted);font-size:11px}
+#axis span {position:absolute;transform:translateX(-50%)}
+#axis span:first-child {transform:none}
+#axis span:last-child {transform:translateX(-100%)}
+.legend {flex-wrap:wrap;gap:9px 18px;margin:18px 0}
+.legend .item,.legend small {font-size:12px}
+.detail {border-top:1px solid var(--edge);padding-top:15px;min-height:70px}
+#description {flex:1;min-width:0;overflow-wrap:anywhere}
+#description p {margin-top:3px;font-weight:500}
+#plot.daily {display:flex;gap:5px;height:148px;background:none;margin-top:20px}
+.day {display:flex;flex-direction:column-reverse;align-items:stretch;flex:1;min-width:0;padding:0;
+  border-radius:4px;overflow:hidden;background:var(--paper)}
+.day:hover {filter:brightness(.93)}
+#axis.daily {display:flex;gap:5px}
+#axis.daily div {flex:1;text-align:center}
+footer {display:flex;gap:12px;flex-wrap:wrap;margin:15px 2px}
+#failure {padding:15px;background:var(--soft);border-radius:10px}
+[hidden] {display:none!important}
+@media(max-width:800px) {
+  nav {flex-wrap:wrap;gap:12px}
+  .stats {gap:7px}
+  .metric {padding:12px 10px}
+  .metric small {font-size:11px}
+  article {padding:16px}
+  #plot.daily,#axis.daily {gap:2px}
+}
+</style>
+<header>
+  <div class="title">
+    <svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true">
+      <rect width="40" height="40" rx="11" fill="#291b1b"/>
+      <path d="M34 20 24 9H15L5 20l5 6" fill="none" stroke="#ff6745" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M6 20l10 11h9l10-11-5-6" fill="none" stroke="#ffb949" stroke-width="3" stroke-linejoin="round"/>
+      <circle cx="20" cy="20" r="5" fill="none" stroke="#ffe398" stroke-width="3"/>
+    </svg>
+    <h1>Focus history</h1>
+  </div>
+  <div class="row sub"><span class="live"></span><span id="updated">Loading…</span></div>
+</header>
+<p id="failure" role="alert" hidden>History is unavailable. Check the Panopticon log and available disk space.</p>
+<main hidden>
+  <nav aria-label="Date and zoom">
+    <div class="controls">
+      <button class="arrow" id="back" aria-label="Earlier">‹</button>
+      <label class="picker"><span id="date"></span>⌄<input type="date" id="calendar" aria-label="Choose date"></label>
+      <button class="arrow" id="forward" aria-label="Later">›</button>
+      <button id="today">Today</button>
+    </div>
+    <div class="switch" id="scale">
+      <button data-mode="quarter">15 min</button><button data-mode="hour">Hour</button>
+      <button data-mode="day">Day</button><button data-mode="week">Week</button><button data-mode="month">Month</button>
+    </div>
+  </nav>
+  <section class="stats" aria-label="Selected period">
+    <div class="metric"><span class="item">Focus rate</span><div class="value" id="rate"></div><small>Of classified time</small></div>
+    <div class="metric"><div class="item"><i class="dot" style="background:var(--productive)"></i>Productive</div>
+      <div class="value" id="productive"></div><small id="waiting"></small></div>
+    <div class="metric"><div class="item"><i class="dot" style="background:var(--distracted)"></i>Distracted</div>
+      <div class="value" id="distracted"></div><small id="episodes"></small></div>
+    <div class="metric"><div class="item">◆ Reminders</div><div class="value" id="count"></div><small>Sent by Panopticon</small></div>
+  </section>
+  <article>
+    <div class="row"><h2 id="heading"></h2><small id="hint"></small></div>
+    <div id="plot"></div>
+    <div id="axis"></div>
+    <div class="legend" id="legend"></div>
+    <div class="detail">
+      <button class="arrow" id="prev" aria-label="Previous interval">‹</button>
+      <div id="description" aria-live="polite"></div>
+      <button class="arrow" id="next" aria-label="Next interval">›</button>
+    </div>
+  </article>
+  <footer><span id="since"></span><span>Only productive and distracted time count toward focus rate.</span></footer>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const names = {productive:"Productive", distracted:"Distracted", paused:"Paused",
+  snoozed:"Snoozed", away:"Away", uncertain:"Uncertain", unknown:"Unknown", off:"Off"};
+const notes = {paused:"Watching paused", snoozed:"Watching snoozed", away:"Idle, screen locked, or asleep",
+  uncertain:"Panopticon could not classify this activity", unknown:"Waiting for a reliable check",
+  off:"Panopticon was closed", distracted:"Off task"};
+const SECOND = 1000, MINUTE = 60, HOUR = 60 * MINUTE, REFRESH_MS = 10 * SECOND;
+const shortSpans = {quarter: 15 * MINUTE, hour: HOUR};
+const date = t => new Date(t * SECOND);
+const seconds = d => d.getTime() / SECOND;
+const now = () => Date.now() / SECOND;
+const format = (t, options) => date(t).toLocaleDateString("en-US", options);
+const longDate = t => format(t, {month:"short",day:"numeric",year:"numeric"});
+const clock = (t, precise=false) => date(t).toTimeString().slice(0, precise ? 8 : 5);
+function inputDate(t) {
+  const d = date(t);
+  return date(t-d.getTimezoneOffset()*MINUTE).toISOString().slice(0,10);
+}
+function duration(s) {
+  if (s <= 0) return "0m";
+  if (s < 1) return "<1s";
+  const h = Math.floor(s/HOUR), m = Math.floor(s%HOUR/MINUTE), sec = Math.floor(s%MINUTE);
+  if (h) return h+"h "+m+"m";
+  return m ? m+"m "+sec+"s" : sec+"s";
+}
+function node(parent, tag, text, cls) {
+  const child = document.createElement(tag);
+  if (cls) child.className = cls;
+  if (text) child.textContent = text;
+  parent.appendChild(child);
+  return child;
+}
+function color(el, state) { el.style.background = "var(--"+state+")"; }
+function percent(value) { return value*100+"%"; }
+let mode = "day", anchor = null, selected = null, start, end, data;
+let rows = [];
+// Calendar boundaries use local dates so a DST change does not shift the next day.
+function shift(t, n, unit) {
+  if (shortSpans[unit]) return t+n*shortSpans[unit];
+  const d = date(t);
+  if (unit === "month") d.setMonth(d.getMonth()+n, 1);
+  else d.setDate(d.getDate()+n*(unit === "week" ? 7 : 1));
+  return seconds(d);
+}
+function bounds() {
+  const t = anchor ?? now();
+  if (shortSpans[mode]) {
+    const span = shortSpans[mode];
+    end = Math.ceil(Math.min(t+span/2, now())/MINUTE)*MINUTE;
+    start = end-span;
+    return;
+  }
+  const d = date(t);
+  d.setHours(0,0,0,0);
+  if (mode === "month") d.setDate(1);
+  if (mode === "week") d.setDate(d.getDate()-(d.getDay()+6)%7);
+  start = seconds(d);
+  end = shift(start,1,mode);
+}
+function refresh() {
+  bounds();
+  window.webkit.messageHandlers.history.postMessage([start,end,mode!=="month" && mode!=="week"]);
+}
+function navigate(unit, t, point=null) {
+  mode = unit;
+  anchor = t;
+  selected = point;
+  refresh();
+}
+$("scale").onclick = e => {
+  const unit = e.target.dataset.mode;
+  if (!unit || unit===mode) return;
+  const point = selected ?? (end >= now() ? null : Math.min(end,data.now)-1);
+  navigate(unit,point,point);
+};
+function pan(n) {
+  const t = shift(shortSpans[mode] ? (start+end)/2 : start,n,mode);
+  const nextEnd = shortSpans[mode] ? t+shortSpans[mode]/2 : shift(t,1,mode);
+  navigate(mode,nextEnd>=now() ? null : t);
+}
+$("back").onclick = () => pan(-1);
+$("forward").onclick = () => pan(1);
+$("today").onclick = () => navigate("day",null);
+$("calendar").onchange = e => {
+  if (e.target.value) navigate("day", seconds(new Date(e.target.value+"T12:00:00")));
+};
+function clip(source, a, b) {
+  return source.filter(r=>r[0]<b && r[1]>a).map(([x,y,...rest])=>[Math.max(x,a),Math.min(y,b),...rest]);
+}
+function totals(source) {
+  const result = Object.fromEntries(Object.keys(names).map(key=>[key,0]));
+  for (const [a,b,state] of source) result[state]+=b-a;
+  return result;
+}
+function summary() {
+  const sums = totals(rows), classified = sums.productive+sums.distracted;
+  const waiting = rows.reduce((total,[a,b,,,wait])=>total+(wait ? b-a : 0),0);
+  const episodes = rows.filter(r=>r[2]==="distracted").length;
+  $("rate").textContent = classified ? Math.round(sums.productive/classified*100)+"%" : "—";
+  $("productive").textContent = duration(sums.productive);
+  $("distracted").textContent = duration(sums.distracted);
+  $("waiting").textContent = duration(waiting)+" waiting";
+  $("episodes").textContent = episodes===1 ? "1 interval" : episodes+" intervals";
+  $("count").textContent = data.reminders.length;
+  $("legend").replaceChildren();
+  for (const [state,label] of Object.entries(names)) {
+    if (!sums[state] && !["productive","distracted"].includes(state)) continue;
+    const item = node($("legend"),"span",null,"item");
+    color(node(item,"i",null,"dot"),state);
+    node(item,"span",label);
+    node(item,"small",duration(sums[state]));
+  }
+}
+
+function timeline() {
+  const position = t => percent((t-start)/(end-start));
+  let previous;
+  for (const [a,b,state,label] of rows) {
+    const piece = node($("plot"),"div",null,"piece");
+    if (state===previous) piece.classList.add("split");
+    previous = state;
+    piece.style.left = position(a);
+    piece.style.width = percent((b-a)/(end-start));
+    color(piece,state);
+    piece.title = clock(a,true)+" – "+clock(b,true)+" · "+(label || names[state]);
+    piece.onclick = e => {
+      const box = $("plot").getBoundingClientRect();
+      select(Math.max(a, Math.min(b-.001, start+(e.clientX-box.left)/box.width*(end-start))));
+    };
+  }
+  for (const t of data.reminders) {
+    const marker = node($("plot"),"button","◆","marker");
+    marker.style.left = position(t);
+    marker.title = "Reminder sent at "+clock(t,true);
+    marker.onclick = () => select(t);
+  }
+  const ticks = mode==="quarter" ? 5 : 6;
+  for (let i=0; i<=ticks; i++) {
+    const t = start+(end-start)*i/ticks;
+    const tick = node($("axis"),"span",mode==="day" && i===ticks ? "24:00" : clock(t));
+    tick.style.left = position(t);
+  }
+  select(selected);
+}
+function select(t) {
+  selected = t;
+  const detail = $("description");
+  detail.replaceChildren();
+  $("plot").querySelector(".cursor")?.remove();
+  let index = rows.findIndex(([a,b])=>t!==null && a<=t && t<b);
+  if (index<0) index = rows.length-1;
+  $("prev").disabled = index<=0;
+  $("next").disabled = index>=rows.length-1;
+  if (index<0) {
+    node(detail,"span","Choose another date or zoom out to see history.");
+    return;
+  }
+  const [a,b,state,label] = rows[index];
+  const move = offset => {
+    const [x,y] = rows[index+offset];
+    select((x+y)/2);
+  };
+  $("prev").onclick = () => move(-1);
+  $("next").onclick = () => move(1);
+  const point = t!==null && t>=a && t<b ? t : (a+b)/2;
+  const cursor = node($("plot"),"span",null,"cursor");
+  cursor.style.left = percent((point-start)/(end-start));
+  const times = data.reminders.filter(r=>a<=r&&r<b).map(r=>clock(r,true));
+  const info = node(detail,"div",null,"item");
+  color(node(info,"i",null,"dot"),state);
+  node(info,"small",names[state]+" · "+clock(a,true)+" – "+clock(b,true)+" · "+duration(b-a));
+  // Model output is untrusted plain text and never becomes page markup.
+  node(detail,"p",label || notes[state] || names[state]);
+  if (times.length) node(detail,"small","◆ "+times.join(", "));
+}
+function daily() {
+  const days = [];
+  for (let a=start; a<end; a=shift(a,1,"day")) {
+    const b = shift(a,1,"day");
+    const sums = totals(clip(rows,a,b));
+    const button = node($("plot"),"button",null,"day");
+    button.disabled = b<=data.first || a>=data.now;
+    button.title = longDate(a)+" · "+duration(sums.productive)+" productive · "+duration(sums.distracted)+" distracted";
+    button.setAttribute("aria-label",button.title);
+    button.onclick = () => navigate("day",a);
+    for (const [state,value] of Object.entries(sums)) {
+      if (!value) continue;
+      const segment = node(button,"span");
+      segment.style.height = percent(value/(b-a));
+      color(segment,state);
+    }
+    const day = date(a).getDate();
+    const label = mode==="week" ? format(a,{weekday:"short",day:"numeric"}) : (day===1||day%5===0 ? day : "");
+    node($("axis"),"div",label);
+    days.push({a,sums});
+  }
+  const best = days.reduce((best,d)=>d.sums.productive>best.sums.productive ? d : best);
+  $("description").replaceChildren();
+  node($("description"),"small","Day with the most productive time");
+  node($("description"),"p",best.sums.productive ? longDate(best.a)+" · "+duration(best.sums.productive) : "No productive time recorded");
+}
+function render(result) {
+  document.querySelector("main").hidden = !result;
+  $("failure").hidden = !!result;
+  if (!result) {
+    $("updated").textContent = "Unavailable";
+    return;
+  }
+  // Start close up while a new history would be almost invisible on a day chart.
+  if (!data && result.now-result.first<shortSpans.quarter && mode==="day" && anchor===null) {
+    data = result;
+    navigate("quarter",null);
+    return;
+  }
+  data = result;
+  rows = clip(data.rows,start,end);
+  const grouped = mode==="week" || mode==="month";
+  $("updated").textContent = "Updated "+clock(data.now,true);
+  $("since").textContent = "History since "+longDate(data.first)+" at "+clock(data.first);
+  $("calendar").value = inputDate(Math.min(end-1,data.now));
+  $("calendar").min = inputDate(data.first);
+  $("calendar").max = inputDate(data.now);
+  $("date").textContent = mode==="month" ? format(start,{month:"long",year:"numeric"})
+      : mode==="week" || inputDate(start)!==inputDate(end-1) ?
+        format(start,{month:"short",day:"numeric"})+" – "+longDate(end-1) : longDate(start);
+  $("back").disabled = start<=data.first;
+  $("forward").disabled = end>=data.now;
+  for (const button of $("scale").children) button.setAttribute("aria-pressed",button.dataset.mode===mode);
+  $("heading").textContent = grouped ? "Daily breakdown" : "Timeline";
+  $("hint").textContent = grouped ? "Select a day to zoom in" : "Select an interval to inspect it";
+  $("prev").hidden = $("next").hidden = grouped;
+  for (const id of ["plot","axis"]) {
+    $(id).replaceChildren();
+    $(id).classList.toggle("daily",grouped);
+  }
+  summary();
+  if (grouped) daily();
+  else timeline();
+}
+refresh();
+setInterval(()=>{if (!document.hidden && end>=data?.now) refresh()},REFRESH_MS);
+</script>
+</html>
