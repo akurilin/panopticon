@@ -88,7 +88,7 @@ uv run panopticon --once --notify
 
 - `context`: Your saved goal. The software engineering template is only used when no goal is saved.
 - `server_url` / `model`: Loopback-only `llama-server` URL and model ID selected during setup. Background checks automatically defer if a different model is currently loaded on the router.
-- `fast_poll_seconds` / `interval_seconds`: 3s app+tab poll (with 3s settle debounce) and 30s post-inference visual poll.
+- `fast_poll_seconds` / `interval_seconds` control how often Panopticon checks the active app or tab (3 seconds) and screen changes (30 seconds). An app switch normally gets one poll to settle. A scheduled screen check still runs when due.
 - `diff_threshold` / `secondary_diff_threshold`: Per-display visual thresholds (`10.0` focused productive / `5.0` secondary or distracted).
 - `steady_productive_seconds` / `steady_distracted_seconds`: Fallback re-check intervals (`120s` productive / `60s` distracted; skipped on completely static productive screens).
 - `idle_threshold_seconds`: Pause checks when away (default `60`; passive video players holding display-sleep assertions stay monitored).

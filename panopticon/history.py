@@ -38,7 +38,6 @@ class History:
         self._db: sqlite3.Connection | None = None
         self._current = None
         self._start = 0.0
-        self._heartbeat = 0.0
         self._row = None
         try:
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -53,10 +52,6 @@ class History:
                 CREATE TABLE IF NOT EXISTS reminders (at REAL NOT NULL);
                 CREATE INDEX IF NOT EXISTS by_time ON reminders(at);
             """)
-            # A clean quit writes its exact end. After a crash use the last heartbeat.
-            last = self._db.execute("SELECT end FROM intervals ORDER BY id DESC LIMIT 1").fetchone()
-            if last:
-                self._heartbeat = last[0]
         except (OSError, sqlite3.Error):
             self._disable()
 
@@ -67,36 +62,30 @@ class History:
             self._db.close()
             self._db = None
 
-    @property
-    def available(self) -> bool:
-        return self._db is not None
-
     def record(self, state: WatcherState, *, observed_at: float | None = None) -> None:
-        if not self._db:
-            return
-        now = time.time()
         current = activity_state(state)
-        if current == self._current and now - self._heartbeat < HEARTBEAT_SECONDS:
+        if not self._db or current == self._current:
             return
+        # Keep each interval nonnegative if the wall clock moves backwards.
+        now = max(self._start, time.time())
         try:
             with self._db as db:
-                if self._row is None and self._heartbeat and self._heartbeat < now:
-                    db.execute("INSERT INTO intervals(start,end,state,waiting) VALUES(?,?,?,0)",
-                               (self._heartbeat, now, OFF))
-                if current != self._current:
-                    # Attribute changes to the screenshot or snooze deadline when known.
-                    boundary = max(self._start, observed_at or now) if self._row else now
-                    if self._row:
-                        db.execute("UPDATE intervals SET end=? WHERE id=?", (boundary, self._row))
-                    self._row = db.execute(
-                        "INSERT INTO intervals(start,end,state,label,waiting) VALUES(?,?,?,?,?)",
-                        (boundary, now, *current),
-                    ).lastrowid
-                    self._start = boundary
-                    self._current = current
+                if self._row is None:
+                    # Start at launch, with any gap since the last quit or checkpoint marked off.
+                    last = db.execute("SELECT end FROM intervals ORDER BY id DESC LIMIT 1").fetchone()
+                    if last and last[0] < now:
+                        db.execute("INSERT INTO intervals(start,end,state,waiting) VALUES(?,?,?,0)",
+                                   (last[0], now, OFF))
+                    boundary = now
                 else:
-                    db.execute("UPDATE intervals SET end=? WHERE id=?", (now, self._row))
-                self._heartbeat = now
+                    boundary = max(self._start, min(observed_at or now, now))
+                    db.execute("UPDATE intervals SET end=? WHERE id=?", (boundary, self._row))
+                self._row = db.execute(
+                    "INSERT INTO intervals(start,end,state,label,waiting) VALUES(?,?,?,?,?)",
+                    (boundary, now, *current),
+                ).lastrowid
+                self._start = boundary
+                self._current = current
         except sqlite3.Error:
             self._disable()
 
@@ -108,32 +97,49 @@ class History:
             except sqlite3.Error:
                 self._disable()
 
-    def close(self) -> None:
+    def checkpoint(self) -> None:
         if self._db:
             try:
                 with self._db as db:
-                    db.execute("UPDATE intervals SET end=? WHERE id=?", (time.time(), self._row))
+                    db.execute("UPDATE intervals SET end=max(start,?) WHERE id=?", (time.time(), self._row))
             except sqlite3.Error:
                 self._disable()
-            else:
-                db.close()
-                self._db = None
+
+    def close(self) -> None:
+        self.checkpoint()
+        if self._db:
+            self._db.close()
+            self._db = None
 
     def read(self, start: float, end: float, *, include_labels: bool = True) -> dict:
         # A separate read transaction gives the UI a consistent window without the watcher lock.
-        if not self.available:
+        if not self._db:
             raise sqlite3.OperationalError("History unavailable")
         with closing(sqlite3.connect(self.path)) as db:
             db.execute("BEGIN")
             now = time.time()
             first = db.execute("SELECT start FROM intervals ORDER BY id LIMIT 1").fetchone()
-            rows = db.execute("""
-                SELECT start, CASE WHEN id=(SELECT max(id) FROM intervals) THEN ? ELSE end END,
+            live = db.execute("SELECT max(id) FROM intervals").fetchone()[0]
+            intervals = db.execute("""
+                SELECT start, CASE WHEN id=? THEN max(start,?) ELSE end END,
                        state,CASE WHEN ? THEN label END,waiting FROM intervals
-                WHERE (end >= ? OR id=(SELECT max(id) FROM intervals)) AND start < ? ORDER BY id
-            """, (now, include_labels, start, end)).fetchall()
+                WHERE (end > ? OR id=?) AND start < ? ORDER BY id
+            """, (live, now, include_labels, start, live, end))
+            rows = intervals.fetchall() if include_labels else _merge_productive(intervals)
             reminders = db.execute(
                 "SELECT at FROM reminders WHERE at >= ? AND at < ? ORDER BY at", (start, end)
             )
             return dict(first=first[0] if first else now, now=now, rows=rows,
                         reminders=[r[0] for r in reminders])
+
+
+def _merge_productive(intervals: sqlite3.Cursor) -> list:
+    # Daily bars need no label boundaries. Keep waiting time and distraction counts intact.
+    rows = []
+    previous = None
+    for start, end, state, label, waiting in intervals:
+        if state == Verdict.PRODUCTIVE and previous == (start, state, waiting):
+            start = rows.pop()[0]
+        rows.append((start, end, state, label, waiting))
+        previous = (end, state, waiting)
+    return rows

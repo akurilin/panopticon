@@ -10,6 +10,7 @@ import rumps
 
 from panopticon.analytics import AnalyticsWindow
 from panopticon.config import Config, DEFAULT_LOG_DIR
+from panopticon.history import HEARTBEAT_SECONDS
 from panopticon.model_menu import ModelMenu
 from panopticon.policy import UserMode, derive_presentation
 from panopticon.toast import ASSETS_DIR, ToastManager
@@ -153,6 +154,11 @@ class PanopticonApp(rumps.App):
             sound=resolved_sound,
             duration=duration,
         )
+
+    # The worker sleeps while locked. Keep a checkpoint even during those breaks.
+    @rumps.timer(HEARTBEAT_SECONDS)
+    def _checkpoint_history(self, _sender) -> None:
+        self.watcher.checkpoint_history()
 
     @rumps.timer(1)
     def _refresh_ui(self, _sender) -> None:

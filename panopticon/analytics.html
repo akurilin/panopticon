@@ -169,6 +169,7 @@ function color(el, state) { el.style.background = "var(--"+state+")"; }
 function percent(value) { return value*100+"%"; }
 let mode = "day", anchor = null, selected = null, start, end, data;
 let rows = [];
+const midpoint = ([a,b]) => (a+b)/2;
 // Calendar boundaries use local dates so a DST change does not shift the next day.
 function shift(t, n, unit) {
   if (shortSpans[unit]) return t+n*shortSpans[unit];
@@ -177,11 +178,11 @@ function shift(t, n, unit) {
   else d.setDate(d.getDate()+n*(unit === "week" ? 7 : 1));
   return seconds(d);
 }
-function bounds() {
-  const t = anchor ?? now();
+function bounds(current) {
+  const t = anchor ?? current;
   if (shortSpans[mode]) {
     const span = shortSpans[mode];
-    end = Math.ceil(Math.min(t+span/2, now())/MINUTE)*MINUTE;
+    end = Math.ceil(Math.min(t+span/2, current)/MINUTE)*MINUTE;
     start = end-span;
     return;
   }
@@ -193,7 +194,9 @@ function bounds() {
   end = shift(start,1,mode);
 }
 function refresh() {
-  bounds();
+  const current = now();
+  bounds(current);
+  if (end>=current) anchor = null;
   window.webkit.messageHandlers.history.postMessage([start,end,mode!=="month" && mode!=="week"]);
 }
 function navigate(unit, t, point=null) {
@@ -205,13 +208,12 @@ function navigate(unit, t, point=null) {
 $("scale").onclick = e => {
   const unit = e.target.dataset.mode;
   if (!unit || unit===mode) return;
-  const point = selected ?? (end >= now() ? null : Math.min(end,data.now)-1);
+  // Zoom around the inspected interval, even when viewing a previous day.
+  const point = selected ?? (anchor===null ? null : midpoint(rows.at(-1) ?? [start,end]));
   navigate(unit,point,point);
 };
 function pan(n) {
-  const t = shift(shortSpans[mode] ? (start+end)/2 : start,n,mode);
-  const nextEnd = shortSpans[mode] ? t+shortSpans[mode]/2 : shift(t,1,mode);
-  navigate(mode,nextEnd>=now() ? null : t);
+  navigate(mode,shift(shortSpans[mode] ? (start+end)/2 : start,n,mode));
 }
 $("back").onclick = () => pan(-1);
 $("forward").onclick = () => pan(1);
@@ -278,12 +280,13 @@ function timeline() {
   select(selected);
 }
 function select(t) {
-  selected = t;
   const detail = $("description");
   detail.replaceChildren();
   $("plot").querySelector(".cursor")?.remove();
-  let index = rows.findIndex(([a,b])=>t!==null && a<=t && t<b);
-  if (index<0) index = rows.length-1;
+  // When a live window scrolls past the selection, zoom from the live edge again.
+  const match = rows.findIndex(([a,b])=>t!==null && a<=t && t<b);
+  selected = match<0 ? null : t;
+  const index = match<0 ? rows.length-1 : match;
   $("prev").disabled = index<=0;
   $("next").disabled = index>=rows.length-1;
   if (index<0) {
@@ -291,13 +294,9 @@ function select(t) {
     return;
   }
   const [a,b,state,label] = rows[index];
-  const move = offset => {
-    const [x,y] = rows[index+offset];
-    select((x+y)/2);
-  };
-  $("prev").onclick = () => move(-1);
-  $("next").onclick = () => move(1);
-  const point = t!==null && t>=a && t<b ? t : (a+b)/2;
+  $("prev").onclick = () => select(midpoint(rows[index-1]));
+  $("next").onclick = () => select(midpoint(rows[index+1]));
+  const point = selected ?? (a+b)/2;
   const cursor = node($("plot"),"span",null,"cursor");
   cursor.style.left = percent((point-start)/(end-start));
   const times = data.reminders.filter(r=>a<=r&&r<b).map(r=>clock(r,true));
@@ -309,7 +308,6 @@ function select(t) {
   if (times.length) node(detail,"small","◆ "+times.join(", "));
 }
 function daily() {
-  const days = [];
   for (let a=start; a<end; a=shift(a,1,"day")) {
     const b = shift(a,1,"day");
     const sums = totals(clip(rows,a,b));
@@ -327,27 +325,16 @@ function daily() {
     const day = date(a).getDate();
     const label = mode==="week" ? format(a,{weekday:"short",day:"numeric"}) : (day===1||day%5===0 ? day : "");
     node($("axis"),"div",label);
-    days.push({a,sums});
   }
-  const best = days.reduce((best,d)=>d.sums.productive>best.sums.productive ? d : best);
-  $("description").replaceChildren();
-  node($("description"),"small","Day with the most productive time");
-  node($("description"),"p",best.sums.productive ? longDate(best.a)+" · "+duration(best.sums.productive) : "No productive time recorded");
 }
 function render(result) {
+  data = result;
   document.querySelector("main").hidden = !result;
   $("failure").hidden = !!result;
   if (!result) {
     $("updated").textContent = "Unavailable";
     return;
   }
-  // Start close up while a new history would be almost invisible on a day chart.
-  if (!data && result.now-result.first<shortSpans.quarter && mode==="day" && anchor===null) {
-    data = result;
-    navigate("quarter",null);
-    return;
-  }
-  data = result;
   rows = clip(data.rows,start,end);
   const grouped = mode==="week" || mode==="month";
   $("updated").textContent = "Updated "+clock(data.now,true);
@@ -359,11 +346,11 @@ function render(result) {
       : mode==="week" || inputDate(start)!==inputDate(end-1) ?
         format(start,{month:"short",day:"numeric"})+" – "+longDate(end-1) : longDate(start);
   $("back").disabled = start<=data.first;
-  $("forward").disabled = end>=data.now;
+  $("forward").disabled = anchor===null;
   for (const button of $("scale").children) button.setAttribute("aria-pressed",button.dataset.mode===mode);
   $("heading").textContent = grouped ? "Daily breakdown" : "Timeline";
   $("hint").textContent = grouped ? "Select a day to zoom in" : "Select an interval to inspect it";
-  $("prev").hidden = $("next").hidden = grouped;
+  document.querySelector(".detail").hidden = grouped;
   for (const id of ["plot","axis"]) {
     $(id).replaceChildren();
     $(id).classList.toggle("daily",grouped);
@@ -373,6 +360,8 @@ function render(result) {
   else timeline();
 }
 refresh();
-setInterval(()=>{if (!document.hidden && end>=data?.now) refresh()},REFRESH_MS);
+setInterval(()=>{
+  if (!document.hidden && (!data || anchor===null)) refresh();
+},REFRESH_MS);
 </script>
 </html>
