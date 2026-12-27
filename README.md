@@ -8,7 +8,7 @@ Your screenshots, window titles, browser activity, and goals **stay on your Mac*
 
 You open Reddit to look up a compiler error. Twenty minutes later, you're reading about a stranger's kitchen remodel.
 
-Panopticon helps you catch that moment. It lives in your menu bar, checks what's on your screen against the goal you set, and gives you a small reminder when you wander. Nothing gets blocked or closed.
+Panopticon helps you catch that moment. It lives in your menu bar, checks what's on your screen against the goal you set, and gives you a small reminder when you wander. Nothing gets blocked or closed. It automatically adapts to as many displays as you have connected—capturing your active monitor at higher detail and secondary displays at a lighter resolution so multi-monitor setups stay fast and low-power.
 
 ## What counts as a distraction?
 
