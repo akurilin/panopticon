@@ -28,6 +28,14 @@ def _truncate(text: str, limit: int = 58) -> str:
     return clean if len(clean) <= limit else clean[: limit - 1] + "…"
 
 
+class _MenuBarApplication(AppKit.NSApplication):
+    def activateIgnoringOtherApps_(self, flag: bool) -> None:
+        # rumps.App.run requests focus before the event loop, even with open -g.
+        # Allow activation once running so user-opened windows still come forward.
+        if self.isRunning():
+            objc.super(_MenuBarApplication, self).activateIgnoringOtherApps_(flag)
+
+
 class _SystemPowerObserver(Foundation.NSObject):
     """Receives native macOS screen lock/unlock and display/system sleep/wake notifications."""
 
@@ -55,6 +63,8 @@ class PanopticonApp(rumps.App):
     """macOS menu bar interface for Panopticon."""
 
     def __init__(self, config: Config, config_mtime: float) -> None:
+        # The first sharedApplication call determines the process-wide Cocoa class.
+        _MenuBarApplication.sharedApplication()
         initial_variant = "loading"
         initial_icon = _icon_path(initial_variant)
         super().__init__(
