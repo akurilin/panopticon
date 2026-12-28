@@ -18,7 +18,9 @@ Describe your goal in plain English. Here's one for a debugging session.
 
 > I'm fixing a bug today. Give me room to read docs, watch tutorials, and ask for help. Nudge me if I start scrolling through news or gossip.
 
-The same site can be useful one minute and a distraction the next. Panopticon looks at what you're doing and gives you the benefit of the doubt when it's unclear. During interview prep or coding, whiteboarding counts as productive even while you're thinking through a solution on a blank canvas.
+The same site can be useful one minute and a distraction the next. Panopticon looks at what you're doing and gives you the benefit of the doubt when it's unclear.
+
+Using a whiteboard or diagramming canvas counts as productive work regardless of your goal, even while you're thinking over a blank board. If you switch away, Panopticon judges the new activity even if the board is still visible.
 
 Checking email and reading or replying to people in texts, group chats, and direct messages count as productive time labeled **Social**, whatever your goal. You can catch up on a WhatsApp group or read X DMs without a reminder. Scrolling the X or Reddit feed and reading the news still count as distractions.
 

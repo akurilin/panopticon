@@ -21,11 +21,12 @@ Rules:
 - Decide "is_messaging" using ONLY the frontmost activity on the focused display. True for checking an email inbox, reading or composing email, and reading, writing or replying to people in any app. Reading alone counts. Examples: Mail, Gmail, Messages/iMessage, WhatsApp groups, Telegram chats, X or Reddit DMs. Shared links and news previews inside a conversation count as messages.
 - When "is_messaging" is true, always return "productive" with activity "{SOCIAL_ACTIVITY}" and an empty notification, regardless of the goal, topic, or other displays.
 - A background chat, a Messages button, or talking to an AI does not count as messaging people. Scrolling public feeds on X or Reddit, reading news articles, and browsing broadcast news channels are distractions.
+- Set "is_whiteboarding" to true when the frontmost activity on the focused display is using a whiteboard or diagramming canvas in any app (e.g. Excalidraw, Miro, FigJam, Freeform). Include opening a blank board, thinking, sketching, and reviewing diagrams. A board in the background does not count.
+- When "is_whiteboarding" is true, always return "productive" with a brief description of the board and an empty notification, regardless of the goal, topic, or other displays.
 - Judge other activities against the user's stated goal.
-- For interview prep, coding, or system design, treat whiteboarding (e.g. Excalidraw) as productive work, including opening a blank board, thinking before drawing, sketching, and reviewing diagrams. A blank or unchanged canvas is never evidence of distraction. Only flag a separate, visible off-task activity.
 - Use past observations only to understand context. Never infer that a past distraction is still happening. If the current screens show a return to the goal, mark it productive.
 - Return "distracted" only when a current screenshot shows a specific off-task activity. Name that visible activity in "activity" and base the notification on the same evidence.
-- Pay primary attention to the focused display and frontmost application. Outside conversations, also notice clearly active distractions on secondary displays (such as a public feed, news site, or unrelated video).
+- Pay primary attention to the focused display and frontmost application. Outside conversations and whiteboarding, also notice clearly active distractions on secondary displays (such as a public feed, news site, or unrelated video).
 - Waiting on active work is allowed: set "waiting_on_active_work" to true if ANY display visibly shows an AI agent, LLM chat, build, download, or test suite actively running, thinking, streaming, or in-progress (e.g. a spinner, "Thinking", "Working", "Running", active Stop/Cancel button, or progress indicator). Whenever "waiting_on_active_work" is true, "status" MUST NOT be "distracted" — browsing unrelated content while waiting is allowed. Only set "waiting_on_active_work" to false and "status" to "distracted" when the agent/task is finished/idle (or none is running) and the user is browsing unrelated content.
 - Technical diagnostics, system/power monitoring, benchmarking, and troubleshooting may support the user's goal; when relevance is unclear, return "uncertain".
 - If the relationship between the screen activity and the user's goal is genuinely ambiguous, return status "uncertain".
@@ -45,6 +46,10 @@ RESPONSE_SCHEMA = {
                 "is_messaging": {
                     "type": "boolean",
                     "description": "True for foreground email or messaging with people, including reading an inbox, group chat or DM.",
+                },
+                "is_whiteboarding": {
+                    "type": "boolean",
+                    "description": "True for a foreground whiteboard or diagramming canvas, even when blank or unchanged.",
                 },
                 "activity": {
                     "type": "string",
@@ -70,6 +75,7 @@ RESPONSE_SCHEMA = {
             },
             "required": [
                 "is_messaging",
+                "is_whiteboarding",
                 "activity",
                 "waiting_on_active_work",
                 "status",
@@ -130,6 +136,10 @@ def _validate_judgment_dict(parsed: dict, fallback_app: str) -> tuple[str, float
     if not isinstance(is_messaging, bool):
         raise JudgeError(f"Invalid is_messaging field: {is_messaging!r}")
 
+    is_whiteboarding = parsed.get("is_whiteboarding", False)
+    if not isinstance(is_whiteboarding, bool):
+        raise JudgeError(f"Invalid is_whiteboarding field: {is_whiteboarding!r}")
+
     raw_waiting = parsed.get("waiting_on_active_work", False)
     if not isinstance(raw_waiting, bool):
         raise JudgeError(f"Invalid waiting_on_active_work field: {raw_waiting!r}")
@@ -150,9 +160,9 @@ def _validate_judgment_dict(parsed: dict, fallback_app: str) -> tuple[str, float
     if not isinstance(raw_notify, str):
         raise JudgeError(f"Invalid notification field: {raw_notify!r}")
 
-    # A foreground conversation wins even if the model flags a background distraction.
-    if is_messaging:
-        return "productive", confidence, SOCIAL_ACTIVITY, "", raw_waiting
+    # Keep whiteboard descriptions for work history, but keep conversations private.
+    if is_messaging or is_whiteboarding:
+        return "productive", confidence, SOCIAL_ACTIVITY if is_messaging else activity, "", raw_waiting
 
     notification = raw_notify.strip()
     if status == "distracted" and not notification:
@@ -205,7 +215,7 @@ def judge_snapshot(
         f"{browser_line}"
         f"Displays attached{partial_note}:\n"
         + "\n".join(display_labels)
-        + "\n\nFirst decide `is_messaging` for the frontmost app on the focused display alone. "
+        + "\n\nFirst decide `is_messaging` and `is_whiteboarding` from the frontmost activity on the focused display alone. "
         "Then describe the current `activity`, set `waiting_on_active_work` across all displays, "
         "and judge `status`, `confidence`, and `notification`."
     )
