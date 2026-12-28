@@ -22,6 +22,7 @@ Rules:
 - When "is_messaging" is true, always return "productive" with activity "{SOCIAL_ACTIVITY}" and an empty notification, regardless of the goal, topic, or other displays.
 - A background chat, a Messages button, or talking to an AI does not count as messaging people. Scrolling public feeds on X or Reddit, reading news articles, and browsing broadcast news channels are distractions.
 - Judge other activities against the user's stated goal.
+- For interview prep, coding, or system design, treat whiteboarding (e.g. Excalidraw) as productive work, including opening a blank board, thinking before drawing, sketching, and reviewing diagrams. A blank or unchanged canvas is never evidence of distraction. Only flag a separate, visible off-task activity.
 - Use past observations only to understand context. Never infer that a past distraction is still happening. If the current screens show a return to the goal, mark it productive.
 - Return "distracted" only when a current screenshot shows a specific off-task activity. Name that visible activity in "activity" and base the notification on the same evidence.
 - Pay primary attention to the focused display and frontmost application. Outside conversations, also notice clearly active distractions on secondary displays (such as a public feed, news site, or unrelated video).
