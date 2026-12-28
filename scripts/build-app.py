@@ -92,7 +92,7 @@ def draw_menubar_icon(variant: str, scale: int) -> Image.Image:
         stroke(bar, ink, 2 * band_width)
         stroke(bar, inner_color, band_width)
 
-    # Cover the pupil and rails so the controls read clearly at 20 points.
+    # Cover the pupil and rails so the status symbols read clearly at 20 points.
     if variant == "stopped":
         draw.rounded_rectangle(pixels([(2.5, 2.5), (17.5, 17.5)]), 3 * SUPERSAMPLE, ink)
         draw.rounded_rectangle(pixels([(4, 4), (16, 16)]), SUPERSAMPLE, red)
@@ -104,9 +104,11 @@ def draw_menubar_icon(variant: str, scale: int) -> Image.Image:
         stroke([(8, 8), (12, 12)], gold, 1.55)
         stroke([(8, 12), (12, 8)], gold, 1.55)
     elif variant == "alert":
-        disc(2.9, red)
-        stroke([(10, 7.7), (10, 10.55)], "white", 1.45)
-        stroke([(10, 11.3), (10, 12.45)], "white", 1.45)
+        # Leave a two-point gap so the dot stays distinct even at 1x.
+        disc(9.5, red)
+        disc(8, ink)
+        draw.rounded_rectangle(pixels([(8, 3), (12, 11)]), SUPERSAMPLE, "white")
+        draw.ellipse(pixels([(8, 13), (12, 17)]), fill="white")
     else:
         disc(2.75, "#F1EFEE" if muted else gold)
         disc(1.7, ink)
