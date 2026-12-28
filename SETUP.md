@@ -31,7 +31,7 @@ Open the eye menu and choose **Model**. The checkmark identifies your saved sele
 
 - **Installed models** reuse the router's existing presets and settings. A single-model server can continue serving checks but needs router mode for switching. Custom models remain available through `config.json`.
 - **Downloads** require a writable version 1 INI discoverable from the router's `--models-preset` argument. Confirm the size, source and preset path before proceeding. Monitoring continues during downloads. **Cancel Download** discards the partial file and keeps completed files. Panopticon verifies SHA-256 hashes, adds a new section and refreshes the router. Refreshing also applies any pending preset changes.
-- **Switching** waits for the current check to finish. Panopticon leaves unrelated active models alone and asks llama.cpp to load the selection without forcing an unload. If busy, try again when the router is idle. A synthetic image verifies vision and JSON output before saving the new selection. If validation fails, the old selection stays saved and Panopticon makes one recovery attempt if the rejected model is the only one resident. Pause and snooze remain in effect.
+- **Switching** waits for the current check to finish. Panopticon leaves unrelated active models alone and asks llama.cpp to load the selection without forcing an unload. If busy, try again when the router is idle. A synthetic image verifies vision and JSON output before saving the new selection. If validation fails, the old selection stays saved and Panopticon makes one recovery attempt if the rejected model is the only one resident. Switching models leaves stopped or snoozed monitoring unchanged.
 
 ## Choose a local backend
 
@@ -65,8 +65,8 @@ Inference runs on your Mac. Use a trusted local server because it receives scree
 
 - **Set Current Context / Goal…** — saves immediately to `config.json` and resets prior activity history so the new goal takes effect cleanly.
 - **Check Now** — run an immediate screen evaluation.
-- **Pause Watching** stays in effect across relaunches and reboots until you choose **Resume Watching**.
-- **Snooze 15 Minutes** keeps its original end time, including time asleep or powered off. Choose **Resume Watching** to end it early. Panopticon saves only the mode and snooze deadline in a local, Git-ignored `config.state.json` beside your settings, then removes the file on resume.
+- **Stop Watching** shows a red square. Automatic checks stay off across relaunches and reboots until you choose **Start Watching**.
+- **Snooze 5 Minutes** shows two gold pause bars and keeps its original end time, including time asleep or powered off. Choose **Resume Watching** to end it early. Panopticon saves only the mode and snooze deadline in a local, Git-ignored `config.state.json` beside your settings, then removes the file on resume.
 - **Test Notification** — preview the custom floating Panopticon alert banner.
 - **Open Logs Folder / Open config.json** — edits to `config.json` reload automatically without restarting.
 - **Quit Panopticon** — exits cleanly.
@@ -91,6 +91,6 @@ uv run panopticon --once --notify
 - `fast_poll_seconds` / `interval_seconds` control how often Panopticon checks the active app or tab (3 seconds) and screen changes (30 seconds). An app switch normally gets one poll to settle. A scheduled screen check still runs when due.
 - `diff_threshold` / `secondary_diff_threshold`: Per-display visual thresholds (`10.0` focused productive / `5.0` secondary or distracted).
 - `steady_productive_seconds` / `steady_distracted_seconds`: Fallback re-check intervals (`120s` productive / `60s` distracted; skipped on completely static productive screens).
-- `idle_threshold_seconds`: Pause checks when away (default `60`; passive video players holding display-sleep assertions stay monitored).
+- `idle_threshold_seconds`: Skip checks when away (default `60`; passive video players holding display-sleep assertions stay monitored).
 - `notify_cooldown_seconds`: Cooldown between repeated nudges while staying distracted (default `60`; resets immediately once back on task).
 - `image_max_width` / `secondary_image_max_width`: Resolution caps for the focused display (`1280`) vs. secondary display (`768`).

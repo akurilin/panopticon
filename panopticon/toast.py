@@ -7,6 +7,8 @@ import AppKit
 import Foundation
 import objc
 
+from panopticon.policy import SNOOZE_MINUTES
+
 ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 
 THEMES = {
@@ -285,7 +287,7 @@ class ToastManager:
 
         if show_snooze and snooze_rect is not None:
             snooze_btn = AppKit.NSButton.alloc().initWithFrame_(snooze_rect)
-            snooze_btn.setTitle_("Snooze 5m")
+            snooze_btn.setTitle_(f"Snooze {SNOOZE_MINUTES}m")
             snooze_btn.setBordered_(False)
             snooze_btn.setFont_(AppKit.NSFont.systemFontOfSize_(11.0))
             snooze_btn.setContentTintColor_(_color(theme["btn_fg"]))

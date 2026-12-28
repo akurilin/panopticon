@@ -6,10 +6,12 @@ from enum import Enum
 from panopticon.judge import Judgment
 from panopticon.server import RouterState
 
+SNOOZE_MINUTES = 5
+
 
 class UserMode(str, Enum):
     RUNNING = "running"
-    PAUSED = "paused"
+    STOPPED = "paused"  # Preserve the on-disk key for saved settings and history.
     SNOOZED = "snoozed"
 
 
@@ -108,15 +110,15 @@ def derive_presentation(state: WatcherState) -> tuple[str, str, str]:
     """Derive (icon_variant, status_line, server_line) cleanly from orthogonal state."""
     time_suffix = f" ({state.last_inference_time})" if state.last_inference_time != "never" else ""
 
-    if state.mode == UserMode.PAUSED:
-        return "paused", "Paused", state.router_detail
+    if state.mode == UserMode.STOPPED:
+        return "stopped", "Stopped", state.router_detail
 
     if state.mode == UserMode.SNOOZED:
         mins = max(1, state.snooze_remaining_min)
-        return "paused", f"Snoozed ({mins}m left)", state.router_detail
+        return "snoozed", f"Snoozed ({mins}m left)", state.router_detail
 
     if state.screen_inactive:
-        return "paused", state.screen_inactive_reason or "Screen locked / asleep", state.router_detail
+        return "inactive", state.screen_inactive_reason or "Screen locked / asleep", state.router_detail
 
     if state.router_state == RouterState.OFFLINE:
         return "error", "Router offline", state.router_detail

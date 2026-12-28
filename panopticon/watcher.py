@@ -30,7 +30,7 @@ from panopticon.capture import (
 from panopticon.config import Config, DEFAULT_LOG_DIR, save_json
 from panopticon.history import History
 from panopticon.judge import JudgeError, Judgment, judge_snapshot
-from panopticon.policy import UserMode, Verdict, WatcherState, decide_notification
+from panopticon.policy import SNOOZE_MINUTES, UserMode, Verdict, WatcherState, decide_notification
 from panopticon.server import RouterClient, RouterState
 
 NotifyCallback = Callable[[str, str, str, str], None]  # (message, title, subtitle, style)
@@ -143,9 +143,9 @@ class FocusWatcher:
         except FileNotFoundError:
             return
         except (OSError, ValueError, KeyError, TypeError, OverflowError) as exc:
-            # An unreadable pause setting should never silently enable screen capture.
+            # An unreadable setting should never silently enable screen capture.
             self.logger.warning("event=mode_restore_failed err=%s", exc)
-            mode = UserMode.PAUSED
+            mode = UserMode.STOPPED
         with self._lock:
             self._state = replace(self._state, mode=mode)
             self._refresh_snooze_locked()
@@ -200,7 +200,7 @@ class FocusWatcher:
 
     @contextmanager
     def switching_model(self):
-        # Drain any in-flight check before changing router residency. Pause/snooze stay independent.
+        # Drain any in-flight check before changing router residency. Keep the user's mode.
         with self._lock:
             self._generation += 1
             self._set_state_locked(verdict=Verdict.NONE, activity=_WAITING_FOR_CHECK)
@@ -233,14 +233,14 @@ class FocusWatcher:
         with self._lock:
             return self.config.notification_sound or None
 
-    def set_paused(self, paused: bool) -> None:
+    def set_watching(self, enabled: bool) -> None:
         with self._lock:
-            self._set_mode_locked(UserMode.PAUSED if paused else UserMode.RUNNING)
+            self._set_mode_locked(UserMode.RUNNING if enabled else UserMode.STOPPED)
         self._wake_event.set()
 
-    def snooze(self, minutes: int = 5) -> None:
+    def snooze(self, minutes: int = SNOOZE_MINUTES) -> None:
         with self._lock:
-            if self._state.mode == UserMode.PAUSED:
+            if self._state.mode == UserMode.STOPPED:
                 return
             self._set_mode_locked(UserMode.SNOOZED, time.time() + minutes * _SECONDS_PER_MINUTE)
         self.logger.info("event=snooze minutes=%d", minutes)
@@ -431,7 +431,7 @@ class FocusWatcher:
             force = self._force_check
             gen = self._generation
 
-        if mode in (UserMode.PAUSED, UserMode.SNOOZED) and not force:
+        if mode != UserMode.RUNNING and not force:
             return
 
         # 0. Screen lock / display sleep guard (never capture, call pmset, or hit router while locked/asleep)

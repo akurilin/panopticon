@@ -46,8 +46,8 @@ def draw_menubar_icon(variant: str, scale: int) -> Image.Image:
     draw = ImageDraw.Draw(image)
     ink = "#1D100F"
     red, amber, gold = "#FF503A", "#FFAB3C", "#FFE492"
-    if variant == "paused":
-        red, amber, gold = "#898584", "#C1BCBA", "#F1EFEE"
+    muted = variant in ("stopped", "snoozed", "inactive")
+    outer_color, inner_color = ("#898584", "#C1BCBA") if muted else (red, amber)
 
     def pixels(points):
         return [(round(x * SUPERSAMPLE), round(y * SUPERSAMPLE)) for x, y in points]
@@ -78,7 +78,7 @@ def draw_menubar_icon(variant: str, scale: int) -> Image.Image:
     # A narrow dark edge keeps the warm bands distinct on light menu bars.
     draw.polygon(pixels(outer[1:] + mirrored(outer[1:])), fill=ink)
     band_width = 1.35
-    bands = [(outer, red), (inner, amber)]
+    bands = [(outer, outer_color), (inner, inner_color)]
     for rail, _ in bands:
         for path in (rail, mirrored(rail)):
             stroke(path, ink, 2 * band_width)
@@ -90,11 +90,16 @@ def draw_menubar_icon(variant: str, scale: int) -> Image.Image:
     for path in (inner, mirrored(inner)):
         bar = path[:2]
         stroke(bar, ink, 2 * band_width)
-        stroke(bar, amber, band_width)
+        stroke(bar, inner_color, band_width)
 
-    if variant == "paused":
-        for x in (8.6, 11.4):
-            stroke([(x, 7.8), (x, 12.2)], gold, 1.55)
+    # Cover the pupil and rails so the controls read clearly at 20 points.
+    if variant == "stopped":
+        draw.rounded_rectangle(pixels([(2.5, 2.5), (17.5, 17.5)]), 3 * SUPERSAMPLE, ink)
+        draw.rounded_rectangle(pixels([(4, 4), (16, 16)]), SUPERSAMPLE, red)
+    elif variant == "snoozed":
+        draw.rounded_rectangle(pixels([(2.5, 1.5), (17.5, 18.5)]), 2 * SUPERSAMPLE, ink)
+        for x in (4, 12):
+            draw.rounded_rectangle(pixels([(x, 3), (x + 4, 17)]), SUPERSAMPLE, gold)
     elif variant == "error":
         stroke([(8, 8), (12, 12)], gold, 1.55)
         stroke([(8, 12), (12, 8)], gold, 1.55)
@@ -103,7 +108,7 @@ def draw_menubar_icon(variant: str, scale: int) -> Image.Image:
         stroke([(10, 7.7), (10, 10.55)], "white", 1.45)
         stroke([(10, 11.3), (10, 12.45)], "white", 1.45)
     else:
-        disc(2.75, gold)
+        disc(2.75, "#F1EFEE" if muted else gold)
         disc(1.7, ink)
         if variant == "default":
             disc(1, gold)
@@ -149,7 +154,7 @@ def draw_app_icon(size: int = 1024) -> Image.Image:
 
 def build_assets() -> None:
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
-    for variant in ("default", "loading", "alert", "paused", "error"):
+    for variant in ("default", "loading", "alert", "stopped", "snoozed", "inactive", "error"):
         draw_menubar_icon(variant, 1).save(ASSETS_DIR / f"eye_{variant}.png")
         draw_menubar_icon(variant, RETINA_SCALE).save(ASSETS_DIR / f"eye_{variant}@2x.png")
     # Save a 128x128 badge icon for the custom toast notification banner

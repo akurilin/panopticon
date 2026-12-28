@@ -19,7 +19,7 @@ logger = logging.getLogger("panopticon")
 
 
 def activity_state(state: WatcherState) -> tuple[str, str | None, bool]:
-    # A one-off Check Now must never turn a pause into ongoing productive time.
+    # A one-off Check Now must never count as ongoing work while stopped or snoozed.
     if state.mode != UserMode.RUNNING:
         return state.mode.value, None, False
     if state.screen_inactive or state.is_idle:

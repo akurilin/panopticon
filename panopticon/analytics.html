@@ -144,9 +144,9 @@ footer {display:flex;gap:12px;flex-wrap:wrap;margin:15px 2px}
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const names = {productive:"Work", social:"Social", distracted:"Distracted", paused:"Paused",
+const names = {productive:"Work", social:"Social", distracted:"Distracted", paused:"Stopped",
   snoozed:"Snoozed", away:"Away", uncertain:"Uncertain", unknown:"Unknown", off:"Off"};
-const notes = {paused:"Watching paused", snoozed:"Watching snoozed", away:"Idle, screen locked, or asleep",
+const notes = {paused:"Watching stopped", snoozed:"Watching snoozed", away:"Idle, screen locked, or asleep",
   uncertain:"Panopticon could not classify this activity", unknown:"Waiting for a reliable check",
   off:"Panopticon was closed", distracted:"Off task"};
 const SECOND = 1000, MINUTE = 60, HOUR = 60 * MINUTE, REFRESH_MS = 10 * SECOND;

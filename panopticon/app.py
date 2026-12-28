@@ -12,7 +12,7 @@ from panopticon.analytics import AnalyticsWindow
 from panopticon.config import Config, DEFAULT_LOG_DIR
 from panopticon.history import HEARTBEAT_SECONDS
 from panopticon.model_menu import ModelMenu
-from panopticon.policy import UserMode, derive_presentation
+from panopticon.policy import SNOOZE_MINUTES, UserMode, derive_presentation
 from panopticon.toast import ASSETS_DIR, ToastManager
 from panopticon.watcher import FocusWatcher
 
@@ -95,12 +95,13 @@ class PanopticonApp(rumps.App):
         self.timing_item = rumps.MenuItem("Last check: waiting...")
         self.timing_item.set_callback(None)
 
-        self.pause_item = rumps.MenuItem("Pause Watching", callback=self._toggle_pause)
+        self.start_item = rumps.MenuItem("Start Watching", callback=self._start_watching)
+        self.stop_item = rumps.MenuItem("Stop Watching", callback=self._stop_watching)
+        self.snooze_item = rumps.MenuItem(f"Snooze {SNOOZE_MINUTES} Minutes", callback=self._snooze)
         self.check_now_item = rumps.MenuItem("Check Now", callback=self._check_now)
         self.set_context_item = rumps.MenuItem(
             "Set Current Context / Goal…", callback=self._edit_context
         )
-        self.snooze_item = rumps.MenuItem("Snooze 5 Minutes", callback=self._snooze)
         self.test_notify_item = rumps.MenuItem("Test Notification", callback=self._test_notification)
         self.open_logs_item = rumps.MenuItem("Open Logs Folder", callback=self._open_logs)
         self.open_config_item = rumps.MenuItem("Open config.json", callback=self._open_config)
@@ -115,7 +116,8 @@ class PanopticonApp(rumps.App):
             rumps.MenuItem("View Analytics…", callback=self._open_analytics),
             self.set_context_item,
             self.check_now_item,
-            self.pause_item,
+            self.start_item,
+            self.stop_item,
             self.snooze_item,
             None,
             self.test_notify_item,
@@ -129,7 +131,7 @@ class PanopticonApp(rumps.App):
         self._register_power_observers()
 
         rumps.events.before_quit.register(self._cleanup)
-        # Show the restored mode immediately and keep paused launches quiet.
+        # Show the restored mode immediately and announce only active monitoring.
         self._refresh_ui(None)
         self.watcher.start()
         if self.watcher.snapshot().mode == UserMode.RUNNING:
@@ -193,9 +195,11 @@ class PanopticonApp(rumps.App):
             )
         else:
             self.timing_item.title = "Last check: waiting..."
-        self.pause_item.title = (
-            "Pause Watching" if snap.mode == UserMode.RUNNING else "Resume Watching"
-        )
+        # A snooze can end early or become an indefinite stop.
+        self.start_item.hidden = snap.mode == UserMode.RUNNING
+        self.start_item.title = "Resume Watching" if snap.mode == UserMode.SNOOZED else "Start Watching"
+        self.stop_item.hidden = snap.mode == UserMode.STOPPED
+        self.snooze_item.hidden = snap.mode != UserMode.RUNNING
 
     def _edit_context(self, _sender) -> None:
         AppKit.NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
@@ -216,15 +220,20 @@ class PanopticonApp(rumps.App):
             self.watcher.update_context(response.text.strip())
             self.context_preview_item.title = f"Goal: {_truncate(self.watcher.current_context(), 48)}"
 
-    def _toggle_pause(self, _sender) -> None:
-        snap = self.watcher.snapshot()
-        self.watcher.set_paused(snap.mode == UserMode.RUNNING)
+    def _start_watching(self, _sender) -> None:
+        self.watcher.set_watching(True)
+        self._refresh_ui(None)
+
+    def _stop_watching(self, _sender) -> None:
+        self.watcher.set_watching(False)
+        self._refresh_ui(None)
 
     def _check_now(self, _sender) -> None:
         self.watcher.trigger_now()
 
     def _snooze(self, _sender) -> None:
         self.watcher.snooze()
+        self._refresh_ui(None)
 
     def _test_notification(self, _sender) -> None:
         self._dispatch_toast(
