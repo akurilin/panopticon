@@ -24,7 +24,9 @@ Using a whiteboard or diagramming canvas counts as productive work regardless of
 
 Checking email and reading or replying to people in texts, group chats, and direct messages count as productive time labeled **Social**, whatever your goal. You can catch up on a WhatsApp group or read X DMs without a reminder. Scrolling the X or Reddit feed and reading the news still count as distractions.
 
-The starter goal covers coding, email, office work, learning, and research. Change it anytime from the **eye in the menu bar**.
+Your goal adds to a baseline that always covers coding, office work, learning, and research. Even if your goal is interview practice, you can check your calendar, schedule meetings, manage files, and work on documents, spreadsheets, or slides. If you switch to a social feed, Panopticon judges the feed even when your calendar is still visible.
+
+Change your goal anytime from the **eye in the menu bar**.
 
 - **Stop Watching** shows a red square and turns off automatic checks until you choose **Start Watching**.
 - **Snooze 5 Minutes** shows two gold pause bars. Checks resume automatically, or you can choose **Resume Watching** sooner.

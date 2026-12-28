@@ -86,7 +86,7 @@ uv run panopticon --once --notify
 
 ## Configuration (`config.json`)
 
-- `context`: Your saved goal. The software engineering template is only used when no goal is saved.
+- `context` adds your saved goal to the built-in baseline. Coding, email, office work, learning, and research still count as productive when you set a narrower goal.
 - `server_url` / `model`: Loopback-only `llama-server` URL and model ID selected during setup. Background checks automatically defer if a different model is currently loaded on the router.
 - `fast_poll_seconds` / `interval_seconds` control how often Panopticon checks the active app or tab (3 seconds) and screen changes (30 seconds). An app switch normally gets one poll to settle. A scheduled screen check still runs when due.
 - `diff_threshold` / `secondary_diff_threshold`: Per-display visual thresholds (`10.0` focused productive / `5.0` secondary or distracted).

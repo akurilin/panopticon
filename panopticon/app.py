@@ -205,9 +205,9 @@ class PanopticonApp(rumps.App):
         AppKit.NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
         win = rumps.Window(
             message=(
-                "Describe what you're generally working on right now.\n"
-                "Panopticon saves this to config.json and uses it to judge whether "
-                "what's on your screen is productive or a distraction."
+                "What are you working on?\n"
+                "Your goal adds to what already counts as productive, including "
+                "coding, office work, learning and research."
             ),
             title="Panopticon — Current Context / Goal",
             default_text=self.watcher.current_context(),
