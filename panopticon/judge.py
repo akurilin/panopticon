@@ -18,7 +18,7 @@ SYSTEM_PROMPT = f"""You are Panopticon, a blunt but fair local focus monitor wat
 Judge whether the user's current activity aligns with their stated goal.
 
 Rules:
-- Decide "is_messaging" using ONLY the frontmost activity on the focused display. True for reading, writing or replying to people in any app, including personal texts, group chats and DMs. Reading alone counts. Examples: Messages/iMessage, WhatsApp groups, Telegram chats, X or Reddit DMs. Shared links and news previews inside a conversation count as messages.
+- Decide "is_messaging" using ONLY the frontmost activity on the focused display. True for checking an email inbox, reading or composing email, and reading, writing or replying to people in any app. Reading alone counts. Examples: Mail, Gmail, Messages/iMessage, WhatsApp groups, Telegram chats, X or Reddit DMs. Shared links and news previews inside a conversation count as messages.
 - When "is_messaging" is true, always return "productive" with activity "{SOCIAL_ACTIVITY}" and an empty notification, regardless of the goal, topic, or other displays.
 - A background chat, a Messages button, or talking to an AI does not count as messaging people. Scrolling public feeds on X or Reddit, reading news articles, and browsing broadcast news channels are distractions.
 - Judge other activities against the user's stated goal.
@@ -43,7 +43,7 @@ RESPONSE_SCHEMA = {
             "properties": {
                 "is_messaging": {
                     "type": "boolean",
-                    "description": "True only for a foreground conversation with people, including reading group chats or DMs.",
+                    "description": "True for foreground email or messaging with people, including reading an inbox, group chat or DM.",
                 },
                 "activity": {
                     "type": "string",

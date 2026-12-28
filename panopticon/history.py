@@ -123,11 +123,14 @@ class History:
             now = time.time()
             first = db.execute("SELECT start FROM intervals ORDER BY id LIMIT 1").fetchone()
             live = db.execute("SELECT max(id) FROM intervals").fetchone()[0]
+            # Split out Social before dropping labels so past and new conversations
+            # stay distinct from other work even in week and month summaries.
             intervals = db.execute("""
                 SELECT start, CASE WHEN id=? THEN max(start,?) ELSE end END,
-                       state,CASE WHEN ? THEN label END,waiting FROM intervals
+                       CASE WHEN state=? AND label=? THEN 'social' ELSE state END,
+                       CASE WHEN ? THEN label END, waiting FROM intervals
                 WHERE (end > ? OR id=?) AND start < ? ORDER BY id
-            """, (live, now, include_labels, start, live, end))
+            """, (live, now, Verdict.PRODUCTIVE, SOCIAL_ACTIVITY, include_labels, start, live, end))
             rows = intervals.fetchall() if include_labels else _merge_productive(intervals)
             reminders = db.execute(
                 "SELECT at FROM reminders WHERE at >= ? AND at < ? ORDER BY at", (start, end)

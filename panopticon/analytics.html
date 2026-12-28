@@ -11,6 +11,7 @@
   --ink:light-dark(#202426,#f3f4f4); --muted:light-dark(#676e74,#afb5ba);
   --edge:light-dark(#e2e4e3,#383c40); --soft:light-dark(#f0f2f1,#33373b);
   --productive:light-dark(#249677,#51c49e); --distracted:light-dark(#e65e46,#ff8269);
+  --social:light-dark(#ce408e,#ff80c1);
   --paused:#6686d2; --snoozed:#ab81cf; --away:#97a1a9; --uncertain:#d9a444;
   --off:light-dark(#ced2d5,#555b63);
   --unknown:repeating-linear-gradient(135deg,var(--soft) 0 3px,var(--away) 3px 4px);
@@ -40,10 +41,10 @@ input::-webkit-calendar-picker-indicator {position:absolute;inset:0;width:100%;h
 .switch {padding:3px;background:var(--edge);border-radius:9px;display:flex;gap:1px}
 .switch [aria-pressed=true] {background:var(--panel);box-shadow:0 1px 3px #0001}
 .arrow {font-size:21px;padding:0 9px;height:30px;line-height:1}
-.stats {display:grid;grid-template-columns:repeat(4,1fr);margin:18px 0;gap:12px}
+.stats {display:grid;grid-template-columns:repeat(5,1fr);margin:18px 0;gap:12px}
 .metric,article {background:var(--panel);border:1px solid var(--edge);border-radius:14px}
 .metric {padding:16px 18px}
-.value {font-size:clamp(22px,3.3vw,36px);font-weight:550;letter-spacing:-1px;line-height:1.2;margin:8px 0 5px}
+.value {font-size:clamp(19px,3vw,36px);font-weight:550;letter-spacing:-1px;line-height:1.2;margin:8px 0 5px}
 .dot {display:inline-block;width:10px;height:10px;flex-shrink:0;border-radius:3px}
 .item {font-size:13px;font-weight:500;gap:6px}
 article {padding:21px 24px 16px}
@@ -117,8 +118,10 @@ footer {display:flex;gap:12px;flex-wrap:wrap;margin:15px 2px}
   </nav>
   <section class="stats" aria-label="Selected period">
     <div class="metric"><span class="item">Focus rate</span><div class="value" id="rate"></div><small>Of classified time</small></div>
-    <div class="metric"><div class="item"><i class="dot" style="background:var(--productive)"></i>Productive</div>
+    <div class="metric"><div class="item">Productive</div>
       <div class="value" id="productive"></div><small id="waiting"></small></div>
+    <div class="metric"><div class="item"><i class="dot" style="background:var(--social)"></i>Social</div>
+      <div class="value" id="social"></div><small>Part of productive time</small></div>
     <div class="metric"><div class="item"><i class="dot" style="background:var(--distracted)"></i>Distracted</div>
       <div class="value" id="distracted"></div><small id="episodes"></small></div>
     <div class="metric"><div class="item">◆ Reminders</div><div class="value" id="count"></div><small>Sent by Panopticon</small></div>
@@ -136,12 +139,12 @@ footer {display:flex;gap:12px;flex-wrap:wrap;margin:15px 2px}
       <button class="arrow" id="next" aria-label="Next interval">›</button>
     </div>
   </article>
-  <footer><span id="since"></span><span>Only productive and distracted time count toward focus rate.</span></footer>
+  <footer><span id="since"></span><span>Work and Social both count as productive time.</span></footer>
 </main>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const names = {productive:"Productive", distracted:"Distracted", paused:"Paused",
+const names = {productive:"Work", social:"Social", distracted:"Distracted", paused:"Paused",
   snoozed:"Snoozed", away:"Away", uncertain:"Uncertain", unknown:"Unknown", off:"Off"};
 const notes = {paused:"Watching paused", snoozed:"Watching snoozed", away:"Idle, screen locked, or asleep",
   uncertain:"Panopticon could not classify this activity", unknown:"Waiting for a reliable check",
@@ -315,18 +318,21 @@ function totals(source) {
   return result;
 }
 function summary() {
-  const sums = totals(rows), classified = sums.productive+sums.distracted;
+  const sums = totals(rows);
+  const productive = sums.productive+sums.social;
+  const classified = productive+sums.distracted;
   const waiting = rows.reduce((total,[a,b,,,wait])=>total+(wait ? b-a : 0),0);
   const episodes = rows.filter(r=>r[2]==="distracted").length;
-  $("rate").textContent = classified ? Math.round(sums.productive/classified*100)+"%" : "—";
-  $("productive").textContent = duration(sums.productive);
+  $("rate").textContent = classified ? Math.round(productive/classified*100)+"%" : "—";
+  $("productive").textContent = duration(productive);
+  $("social").textContent = duration(sums.social);
   $("distracted").textContent = duration(sums.distracted);
   $("waiting").textContent = duration(waiting)+" waiting";
   $("episodes").textContent = episodes===1 ? "1 interval" : episodes+" intervals";
   $("count").textContent = reminders.length;
   $("legend").replaceChildren();
   for (const [state,label] of Object.entries(names)) {
-    if (!sums[state] && !["productive","distracted"].includes(state)) continue;
+    if (!sums[state] && !["productive","social","distracted"].includes(state)) continue;
     const item = node($("legend"),"span",null,"item");
     color(node(item,"i",null,"dot"),state);
     node(item,"span",label);
@@ -398,7 +404,7 @@ function select(t) {
   color(node(info,"i",null,"dot"),state);
   node(info,"small",names[state]+" · "+clock(a,true)+" – "+clock(b,true)+" · "+duration(b-a));
   // Model output is untrusted plain text and never becomes page markup.
-  node(detail,"p",label || notes[state] || names[state]);
+  node(detail,"p",state==="social" ? "Email or messaging" : label || notes[state] || names[state]);
   if (times.length) node(detail,"small","◆ "+times.join(", "));
 }
 function daily() {
@@ -407,7 +413,7 @@ function daily() {
     const sums = totals(clip(rows,a,b));
     const button = node($("plot"),"button",null,"day");
     button.disabled = b<=data.first || a>=data.now;
-    button.title = longDate(a)+" · "+duration(sums.productive)+" productive · "+duration(sums.distracted)+" distracted";
+    button.title = longDate(a)+" · "+duration(sums.productive)+" work · "+duration(sums.social)+" social · "+duration(sums.distracted)+" distracted";
     button.setAttribute("aria-label",button.title);
     button.onclick = () => navigate("day",a);
     for (const [state,value] of Object.entries(sums)) {

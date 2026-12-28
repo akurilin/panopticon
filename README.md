@@ -20,7 +20,7 @@ Describe your goal in plain English. Here's one for a debugging session.
 
 The same site can be useful one minute and a distraction the next. Panopticon looks at what you're doing and gives you the benefit of the doubt when it's unclear.
 
-Reading or replying to people in texts, group chats, and direct messages counts as productive time labeled **Social**, whatever your goal. You can catch up on a WhatsApp group or read X DMs without a reminder. Scrolling the X or Reddit feed and reading the news still count as distractions.
+Checking email and reading or replying to people in texts, group chats, and direct messages count as productive time labeled **Social**, whatever your goal. You can catch up on a WhatsApp group or read X DMs without a reminder. Scrolling the X or Reddit feed and reading the news still count as distractions.
 
 The starter goal covers coding, email, office work, learning, and research. Change it anytime from the **eye in the menu bar**. Taking a break? Snooze for 5 minutes or pause until you're ready. Both survive a restart.
 
@@ -30,7 +30,7 @@ Choose **View Analytics…** from the eye menu. Click an interval to see its dur
 
 Scroll over the timeline to zoom around the pointer, from 10 seconds to 24 hours. Drag left or right, hold **Shift** while scrolling, or scroll horizontally to pan. Use the presets to return to 15 minutes, an hour, or a day. Week and month views show daily totals. Select a day to open its timeline.
 
-**Focus rate** is productive time divided by productive plus distracted time. Waiting for an active agent or build counts as productive and is shown separately within that total. Paused, snoozed, away (idle, locked, or asleep), off, uncertain, and unknown time all stay out of the calculation.
+**Focus rate** is productive time divided by productive plus distracted time. Charts split productive time into green **Work** and pink **Social**. The Social total is already included in Productive. Waiting for an active agent or build counts as productive and is shown separately within that total. Paused, snoozed, away (idle, locked, or asleep), off, uncertain, and unknown time all stay out of the calculation.
 
 Durations are estimates. Panopticon carries each judgment forward between checks. It marks time as unknown while waiting for a reliable check and estimates when the app was off from the last quit or checkpoint. The app checkpoints every 30 seconds while awake. Blank space falls outside recorded history.
 
