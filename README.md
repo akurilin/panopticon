@@ -51,6 +51,8 @@ Choose **View Analytics…** from the eye menu. Click a colored block to highlig
 
 **Week** and **Month** show daily totals. Select a bar to open that calendar day, or choose **Timeline** to return to your previous zoom.
 
+Charts group time when monitoring was stopped or Panopticon was closed into one gray **Stopped/Off** category. Select a timeline block to see which happened.
+
 **Focus rate** is productive time divided by productive plus distracted time. Charts split productive time into green **Work** and pink **Social**. The Social total is already included in Productive. Waiting for an active agent or build counts as productive and is shown separately within that total. Stopped, snoozed, away (idle, locked, or asleep), off, uncertain, and unknown time all stay out of the calculation.
 
 Durations are estimates. Panopticon carries each judgment forward between checks. It marks time as unknown while waiting for a reliable check and estimates when the app was off from the last quit or checkpoint. The app checkpoints every 30 seconds while awake. Blank space falls outside recorded history.

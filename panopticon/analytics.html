@@ -12,7 +12,7 @@
   --edge:light-dark(#e2e4e3,#383c40); --soft:light-dark(#f0f2f1,#33373b);
   --productive:light-dark(#249677,#51c49e); --distracted:light-dark(#e65e46,#ff8269);
   --social:light-dark(#ce408e,#ff80c1);
-  --paused:#6686d2; --snoozed:#ab81cf; --away:#97a1a9; --uncertain:#d9a444;
+  --focus-ring:#6686d2; --snoozed:#ab81cf; --away:#97a1a9; --uncertain:#d9a444;
   --off:light-dark(#ced2d5,#555b63);
   --unknown:repeating-linear-gradient(135deg,var(--soft) 0 3px,var(--away) 3px 4px);
 }
@@ -41,7 +41,7 @@ button:disabled {opacity:.3;cursor:default}
 .picker {position:relative;display:flex;align-items:center;font-size:15px;font-weight:600;gap:5px}
 input {position:absolute;inset:0;width:100%;height:100%;opacity:0}
 input::-webkit-calendar-picker-indicator {position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
-.picker:focus-within {outline:2px solid var(--paused)}
+.picker:focus-within {outline:2px solid var(--focus-ring)}
 .switch {padding:3px;background:var(--edge);border-radius:9px;display:flex;gap:1px}
 .switch [aria-pressed=true] {background:var(--panel);box-shadow:0 1px 3px #0001}
 .arrow {font-size:21px;padding:0 9px;height:30px;line-height:1}
@@ -182,8 +182,11 @@ footer {display:flex;gap:12px;flex-wrap:wrap;margin:15px 2px}
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const names = {productive:"Work", social:"Social", distracted:"Distracted", paused:"Stopped",
-  snoozed:"Snoozed", away:"Away", uncertain:"Uncertain", unknown:"Unknown", off:"Off"};
+// Both states mean monitoring was disabled. Keep the reason on individual blocks.
+const category = state => state==="paused" ? "off" : state;
+const names = {productive:"Work", social:"Social", distracted:"Distracted", off:"Stopped/Off",
+  snoozed:"Snoozed", away:"Away", uncertain:"Uncertain", unknown:"Unknown"};
+const intervalNames = {...names, paused:"Stopped", off:"Off"};
 const notes = {paused:"Watching stopped", snoozed:"Watching snoozed", away:"Idle, screen locked, or asleep",
   uncertain:"Panopticon could not classify this activity", unknown:"Waiting for a reliable check",
   off:"Panopticon was closed", distracted:"Off task"};
@@ -231,7 +234,7 @@ function node(parent, tag, text, cls) {
   parent.appendChild(child);
   return child;
 }
-function color(el, state) { el.style.background = "var(--"+state+")"; }
+function color(el, state) { el.style.background = "var(--"+category(state)+")"; }
 function percent(value) { return value*100+"%"; }
 // A null timeline follows the last 24 hours. Histograms leave manual zoom intact.
 let mode = "timeline", range = null, anchor = null, selected = null, start, end, data;
@@ -373,12 +376,12 @@ function clip(source, a, b) {
 }
 function totals(source) {
   const result = Object.fromEntries(Object.keys(names).map(key=>[key,0]));
-  for (const [a,b,state] of source) result[state]+=b-a;
+  for (const [a,b,state] of source) result[category(state)]+=b-a;
   return result;
 }
 // Keep columns in place across pans so even a category dropping to zero animates.
 // Work and Social count toward focus. The middle states are neutral.
-const activityOrder = ["productive","social","uncertain","unknown","away","snoozed","paused","off","distracted"];
+const activityOrder = ["productive","social","uncertain","unknown","away","snoozed","off","distracted"];
 const columns = activityOrder.map(state=>{
   const column = node($("bars"),"div",null,"column");
   const label = node(column,"div",null,"item");
@@ -489,13 +492,13 @@ function timeline() {
     const left = position(Math.max(a,start)), right = position(Math.min(b,end));
     if (left===right) continue;
     const piece = node($("plot"),"div",null,"piece");
-    if (state===previous && right-left>window.devicePixelRatio) piece.classList.add("split");
-    previous = state;
+    if (category(state)===previous && right-left>window.devicePixelRatio) piece.classList.add("split");
+    previous = category(state);
     piece.style.left = percent(left/pixels);
     piece.style.width = percent((right-left)/pixels);
     color(piece,state);
     piece.onpointerenter = () => {
-      piece.title = timestamp(a)+" – "+timestamp(b)+" · "+(label || names[state]);
+      piece.title = timestamp(a)+" – "+timestamp(b)+" · "+(label || intervalNames[state]);
     };
     piece.onclick = () => select(selected===rows[index] ? -1 : index);
   }
@@ -539,9 +542,9 @@ function select(index) {
   const times = reminders.filter(r=>a<=r&&r<b).map(timestamp);
   const info = node(detail,"div",null,"item");
   color(node(info,"i",null,"dot"),state);
-  node(info,"small",names[state]+" · "+timestamp(a)+" – "+timestamp(b)+" · "+duration(b-a));
+  node(info,"small",intervalNames[state]+" · "+timestamp(a)+" – "+timestamp(b)+" · "+duration(b-a));
   // Model output is untrusted plain text and never becomes page markup.
-  node(detail,"p",state==="social" ? "Email or messaging" : label || notes[state] || names[state]);
+  node(detail,"p",state==="social" ? "Email or messaging" : label || notes[state] || intervalNames[state]);
   if (times.length) node(detail,"small","◆ "+times.join(", "));
 }
 function daily() {
