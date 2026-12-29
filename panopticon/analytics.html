@@ -17,9 +17,13 @@
   --unknown:repeating-linear-gradient(135deg,var(--soft) 0 3px,var(--away) 3px 4px);
 }
 * {box-sizing:border-box}
-body {margin:0 auto;padding:30px clamp(20px,4vw,54px);max-width:1440px;background:var(--paper);
+body {margin:0 auto;padding:clamp(30px,4vh,48px) clamp(20px,4vw,54px);max-width:1440px;background:var(--paper);
   color:var(--ink);font:14px/1.4 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;
   font-variant-numeric:tabular-nums}
+/* Give extra window height to the chart while keeping the controls in reach. */
+body,main,article,#viewport {display:flex;flex-direction:column}
+body {min-height:100vh}
+main,article,#viewport,#plot {flex:1 0 auto}
 h1,h2,p {margin:0}
 h1 {font-size:28px;letter-spacing:-.9px;font-weight:650}
 h2 {font-size:16px;font-weight:600}
@@ -86,6 +90,11 @@ footer {display:flex;gap:12px;flex-wrap:wrap;margin:15px 2px}
   .metric small {font-size:11px}
   article {padding:16px}
   .daily #plot,.daily #axis {gap:2px}
+}
+@media(max-height:720px) {
+  body {padding-block:16px}
+  header {margin-bottom:14px}
+  .stats,.legend {margin-block:12px}
 }
 </style>
 <header>
