@@ -5,6 +5,7 @@ import math
 import re
 import time
 from dataclasses import dataclass, replace
+from enum import Enum
 
 import httpx
 
@@ -13,13 +14,23 @@ from panopticon.config import DEFAULT_CONTEXT, Config
 
 SOCIAL_ACTIVITY = "Social"
 
+
+class AudioContext(str, Enum):
+    NONE = "none"
+    AUDIO_ONLY = "audio_only"
+    WITH_WORK = "with_work"
+    WITH_DISTRACTION = "with_distraction"
+
+
 SYSTEM_PROMPT = f"""You are Panopticon, a blunt but fair local focus monitor watching the user's macOS screen(s).
 
 The user's baseline always applies. An additional goal can expand what counts as productive work, never narrow it.
 
 Rules:
+- Audio apps and controls are always neutral on every display, even in the foreground or in a browser. Ignore Spotify, music and podcast players, playlists, album art, soundtracks, audio meters, mixers, equalizers, visualizers and sound settings. Selecting tracks or adjusting audio is neutral too. Never mention them in reminders.
+- For "audio_context", use "{AudioContext.NONE.value}" if no audio app is visible. Otherwise mentally remove the audio apps and judge what remains. Use "{AudioContext.WITH_WORK.value}" for work such as coding alongside Spotify, "{AudioContext.WITH_DISTRACTION.value}" for a clear independent distraction such as scrolling a social feed, or "{AudioContext.AUDIO_ONLY.value}" if nothing else is clearly happening. For "{AudioContext.AUDIO_ONLY.value}" return "uncertain" and an empty notification. Describe only the remaining activity when there is one.
 - Look for active voice dictation on ANY display, especially near the bottom center of the focused screen. Aqua Voice, Superwhisper, Wispr Flow and similar tools show a floating recording pill with audio level dots or a waveform and controls such as cancel (×) and a red stop square. The dots may be flat during a pause.
-- Set "is_dictating" only for visible live voice input. An unused microphone button, a music player, a screenshot of a widget in a document, or an AI stop button alone is insufficient. Never assume recording continues from history.
+- Set "is_dictating" only for visible live voice input. An audio meter, unused microphone button, music player, screenshot of a widget in a document, or AI stop button alone is insufficient. Never assume recording continues from history.
 - Active dictation is productive work even before any text appears, regardless of other screens. Return "productive" with an empty notification. Dictating is distinct from waiting for an agent.
 - An empty or unchanged prompt (e.g. ChatGPT or Codex) and background music (e.g. Spotify) are not evidence of distraction. Without clear evidence of work or a specific distraction, return "uncertain".
 - Decide "is_messaging" using ONLY the frontmost activity on the focused display. True for checking an email inbox, reading or composing email, and reading, writing or replying to people in any app. Reading alone counts. Examples: Mail, Gmail, Messages/iMessage, WhatsApp groups, Telegram chats, X or Reddit DMs. Shared links and news previews inside a conversation count as messages.
@@ -49,6 +60,11 @@ RESPONSE_SCHEMA = {
         "schema": {
             "type": "object",
             "properties": {
+                "audio_context": {
+                    "type": "string",
+                    "enum": [context.value for context in AudioContext],
+                    "description": "If audio apps are visible, classify the other activity independently of them.",
+                },
                 "is_dictating": {
                     "type": "boolean",
                     "description": "A live voice dictation widget is visible on any current display.",
@@ -88,6 +104,7 @@ RESPONSE_SCHEMA = {
                 },
             },
             "required": [
+                "audio_context",
                 "is_dictating",
                 "is_messaging",
                 "is_whiteboarding",
@@ -149,6 +166,11 @@ def _validate_judgment_dict(parsed: dict, fallback_app: str) -> Judgment:
         raise JudgeError(f"Invalid status field: {status!r}")
     status = status.strip().lower()
 
+    try:
+        audio = AudioContext(parsed.get("audio_context", AudioContext.NONE))
+    except ValueError as exc:
+        raise JudgeError(f"Invalid audio_context field: {parsed['audio_context']!r}") from exc
+
     is_dictating = parsed.get("is_dictating", False)
     if not isinstance(is_dictating, bool):
         raise JudgeError(f"Invalid is_dictating field: {is_dictating!r}")
@@ -185,9 +207,13 @@ def _validate_judgment_dict(parsed: dict, fallback_app: str) -> Judgment:
     if not isinstance(raw_notify, str):
         raise JudgeError(f"Invalid notification field: {raw_notify!r}")
 
-    # A person speaking is actively working, even if an agent is also running.
-    if is_dictating or is_messaging or is_whiteboarding or is_office_work:
+    # Music alone earns no focus credit and cannot turn visible work into a distraction.
+    if is_dictating or is_messaging or is_whiteboarding or is_office_work or audio == AudioContext.WITH_WORK:
         status = "productive"
+    elif audio == AudioContext.AUDIO_ONLY and not raw_waiting:
+        status = "uncertain"
+        activity = "Audio"
+
     if is_messaging:
         activity = SOCIAL_ACTIVITY
     elif is_dictating:

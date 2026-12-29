@@ -20,6 +20,8 @@ Describe your goal in plain English. Here's one for a debugging session.
 
 The same site can be useful one minute and a distraction the next. Panopticon looks at what you're doing and gives you the benefit of the doubt when it's unclear.
 
+Audio apps are neutral, even when you're choosing music or adjusting a mixer. Spotify, audio meters, and similar tools alone stay out of your focus rate. If you code or scroll a social feed while music plays, Panopticon judges the coding or scrolling.
+
 Dictating a prompt counts as work even before your words appear. Panopticon looks for a live recording widget on any display, with a closer look at the bottom center of each screen. It never accesses your microphone. An empty prompt and background music alone are no reason for a reminder.
 
 Using a whiteboard or diagramming canvas counts as productive work regardless of your goal, even while you're thinking over a blank board. If you switch away, Panopticon judges the new activity even if the board is still visible.
