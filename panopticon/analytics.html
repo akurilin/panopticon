@@ -54,17 +54,18 @@ input::-webkit-calendar-picker-indicator {position:absolute;inset:0;width:100%;h
 article {padding:21px 24px 16px}
 #viewport {padding-top:35px;user-select:none;-webkit-user-select:none}
 #viewport:not(.daily) {cursor:grab}
-#viewport.dragging, #viewport.dragging * {cursor:grabbing}
+#viewport.dragging, #viewport.dragging #plot * {cursor:grabbing}
 #plot {position:relative;height:83px;border-radius:7px;background:var(--paper)}
 #plot:empty {display:grid;place-content:center;color:var(--muted)}
 #plot:empty:before {content:"No recorded time in this range"}
-#plot .piece {position:absolute;height:100%;top:0}
+#plot .piece {position:absolute;height:100%;top:0;cursor:pointer}
 #plot .piece:hover {filter:brightness(1.09)}
 #plot .piece.split {box-shadow:inset 1px 0 color-mix(in srgb,var(--panel) 60%,transparent)}
 #plot .marker {position:absolute;top:-22px;transform:translateX(-50%);font-size:12px;padding:0}
-#plot .cursor {position:absolute;top:0;bottom:0;width:2px;background:var(--ink);
-  transform:translateX(-1px);box-shadow:0 0 0 1px var(--panel);pointer-events:none}
-.cursor:after {content:"";position:absolute;bottom:-4px;left:-4px;width:10px;height:10px;border-radius:50%;background:var(--ink)}
+#plot:has(.selection) .piece {opacity:.55}
+#plot:has(.selection) .piece:hover {opacity:.8}
+#plot .selection {position:absolute;z-index:1;top:-5px;bottom:-5px;min-width:1px;border-radius:4px;
+  box-shadow:0 0 0 2px var(--panel),0 3px 9px #0003;pointer-events:none}
 #axis {position:relative;height:20px;margin-top:9px;color:var(--muted);font-size:11px}
 #axis span {position:absolute;transform:translateX(-50%);white-space:nowrap}
 #axis .tick:before {content:"";position:absolute;top:-9px;left:50%;height:5px;width:1px;background:var(--muted)}
@@ -190,7 +191,8 @@ function spanLabel(span) {
 function timestamp(t) {
   let label = clock(t,true);
   if (end-start<MINUTE) label += "."+String(date(t).getMilliseconds()).padStart(3,"0");
-  return midnight(start)===midnight(end-MILLISECOND) ? label : longDate(t)+" "+label;
+  const sameDay = midnight(start)===midnight(end-MILLISECOND) && midnight(start)===midnight(t);
+  return sameDay ? label : longDate(t)+" "+label;
 }
 function node(parent, tag, text, cls) {
   const child = document.createElement(tag);
@@ -205,7 +207,7 @@ function percent(value) { return value*100+"%"; }
 let mode = "timeline", range = null, anchor = null, selected = null, start, end, data;
 let rows = [], reminders = [], loadedStart, loadedEnd;
 const grouped = () => mode!=="timeline";
-const midpoint = ([a,b]) => (a+b)/2;
+const visibleMidpoint = ([a,b]) => (Math.max(a,start)+Math.min(b,end))/2;
 // Calendar boundaries use local dates so a DST change does not shift the next day.
 function shift(t, n, unit) {
   const d = date(t);
@@ -247,7 +249,10 @@ function openDay(t) {
 $("scale").onclick = e => {
   const unit = e.target.dataset.mode;
   if (!unit || unit===mode) return;
-  if (!grouped()) anchor = selected ?? (range ? midpoint(rows.at(-1) ?? [start,end]) : null);
+  if (!grouped()) {
+    const interval = selected ?? (range ? rows.at(-1) : null);
+    anchor = interval ? visibleMidpoint(interval) : null;
+  }
   mode = unit;
   refresh();
 };
@@ -342,10 +347,11 @@ function totals(source) {
   return result;
 }
 function summary() {
-  const sums = totals(rows);
+  const visible = clip(rows,start,end);
+  const sums = totals(visible);
   const productive = sums.productive+sums.social;
   const classified = productive+sums.distracted;
-  const waiting = rows.reduce((total,[a,b,,,wait])=>total+(wait ? b-a : 0),0);
+  const waiting = visible.reduce((total,[a,b,,,wait])=>total+(wait ? b-a : 0),0);
   const episodes = rows.filter(r=>r[2]==="distracted").length;
   $("rate").textContent = classified ? Math.round(productive/classified*100)+"%" : "—";
   $("productive").textContent = duration(productive);
@@ -423,8 +429,8 @@ function timeline() {
   const pixels = plotWidth*window.devicePixelRatio;
   const position = t => Math.round((t-start)/(end-start)*pixels);
   let previous;
-  for (const [a,b,state,label] of rows) {
-    const left = position(a), right = position(b);
+  for (const [index,[a,b,state,label]] of rows.entries()) {
+    const left = position(Math.max(a,start)), right = position(Math.min(b,end));
     if (left===right) continue;
     const piece = node($("plot"),"div",null,"piece");
     if (state===previous && right-left>window.devicePixelRatio) piece.classList.add("split");
@@ -435,10 +441,7 @@ function timeline() {
     piece.onpointerenter = () => {
       piece.title = timestamp(a)+" – "+timestamp(b)+" · "+(label || names[state]);
     };
-    piece.onclick = e => {
-      const box = $("plot").getBoundingClientRect();
-      select(Math.max(a, Math.min(b-MILLISECOND, start+(e.clientX-box.left)/box.width*(end-start))));
-    };
+    piece.onclick = () => select(selected===rows[index] ? -1 : index);
   }
   // Share a diamond until neighboring reminders are far enough apart to click.
   const gap = MARKER_SPACING*(end-start)/plotWidth;
@@ -449,19 +452,18 @@ function timeline() {
     marker.style.left = percent((t-start)/(end-start));
     marker.title = i-first===1 ? "Reminder sent at "+timestamp(t)
       : (i-first)+" reminders · "+timestamp(t)+" – "+timestamp(reminders[i-1]);
-    marker.onclick = () => select(t);
+    marker.onclick = () => select(rows.findIndex(([a,b])=>a<=t && t<b));
   }
   timelineAxis();
-  select(selected);
+  // The start identifies the interval across refreshes, even as a live block grows.
+  select(selected ? rows.findIndex(([a])=>a===selected[0]) : -1);
 }
-function select(t) {
+function select(index) {
   const detail = $("description");
   detail.replaceChildren();
-  $("plot").querySelector(".cursor")?.remove();
-  // When a live window scrolls past the selection, zoom from the live edge again.
-  const match = rows.findIndex(([a,b])=>t!==null && a<=t && t<b);
-  selected = match<0 ? null : t;
-  const index = match<0 ? rows.length-1 : match;
+  $("plot").querySelector(".selection")?.remove();
+  selected = rows[index] ?? null;
+  if (!selected) index = rows.length-1;
   $("prev").disabled = index<=0;
   $("next").disabled = index>=rows.length-1;
   if (index<0) {
@@ -469,11 +471,15 @@ function select(t) {
     return;
   }
   const [a,b,state,label] = rows[index];
-  $("prev").onclick = () => select(midpoint(rows[index-1]));
-  $("next").onclick = () => select(midpoint(rows[index+1]));
-  const point = selected ?? (a+b)/2;
-  const cursor = node($("plot"),"span",null,"cursor");
-  cursor.style.left = percent((point-start)/(end-start));
+  $("prev").onclick = () => select(index-1);
+  $("next").onclick = () => select(index+1);
+  if (selected) {
+    const left = Math.max(a,start), right = Math.min(b,end);
+    const highlight = node($("plot"),"div",null,"selection");
+    highlight.style.left = percent((left-start)/(end-start));
+    highlight.style.width = percent((right-left)/(end-start));
+    color(highlight,state);
+  }
   const times = reminders.filter(r=>a<=r&&r<b).map(timestamp);
   const info = node(detail,"div",null,"item");
   color(node(info,"i",null,"dot"),state);
@@ -510,7 +516,8 @@ function render(result) {
     $("updated").textContent = "Unavailable";
     return;
   }
-  rows = clip(data.rows,start,end);
+  // Keep full boundaries for inspection. Only drawing and totals clip to the view.
+  rows = data.rows.filter(([a,b])=>a<end && b>start);
   reminders = data.reminders.filter(t=>t>=start && t<end);
   const dailyView = grouped();
   $("updated").textContent = "Updated "+clock(data.now,true);
@@ -527,7 +534,7 @@ function render(result) {
   $("forward").disabled = (!dailyView && !range) || end>=data.now;
   for (const button of $("scale").children) button.setAttribute("aria-pressed",button.dataset.mode===mode);
   $("heading").textContent = dailyView ? "Daily breakdown" : "Timeline · "+spanLabel(end-start);
-  $("hint").textContent = dailyView ? "Select a day to zoom in" : "Click to inspect · Wheel to zoom · Drag or Shift + wheel to pan";
+  $("hint").textContent = dailyView ? "Select a day to zoom in" : "Click a block to select · Wheel to zoom · Drag or Shift + wheel to pan";
   document.querySelector(".detail").hidden = dailyView;
   viewport.classList.toggle("daily",dailyView);
   summary();

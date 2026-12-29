@@ -43,7 +43,7 @@ Both settings survive a restart.
 
 ## View your focus history
 
-Choose **View Analytics…** from the eye menu. Click an interval to see its duration and any productive activity label. Diamonds mark reminders. A distraction can last through several checks without another reminder.
+Choose **View Analytics…** from the eye menu. Click a colored block to highlight the whole interval and see its duration and activity. Click it again to clear the selection. Diamonds mark reminders. A distraction can last through several checks without another reminder.
 
 **Timeline** opens on the last 24 hours. Scroll around the pointer to zoom in or out across days, months, or years. Drag left or right, hold **Shift** while scrolling, or scroll horizontally to pan. Nearby reminders share a diamond until you zoom in.
 
