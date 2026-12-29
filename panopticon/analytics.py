@@ -35,6 +35,17 @@ def _initial_content_rect(visible_frame):
     )
 
 
+class _AnalyticsWindow(AppKit.NSWindow):
+    def performKeyEquivalent_(self, event):
+        # The menu bar app has no File menu to handle Command-W for WebKit.
+        modifiers = event.modifierFlags() & AppKit.NSEventModifierFlagDeviceIndependentFlagsMask
+        modifiers &= ~AppKit.NSEventModifierFlagCapsLock
+        if modifiers == AppKit.NSEventModifierFlagCommand and event.charactersIgnoringModifiers().lower() == "w":
+            self.performClose_(self)
+            return True
+        return objc.super(_AnalyticsWindow, self).performKeyEquivalent_(event)
+
+
 class AnalyticsWindow(Foundation.NSObject):
     def initWithHistory_(self, history: History):
         self = objc.super(AnalyticsWindow, self).init()
@@ -49,7 +60,7 @@ class AnalyticsWindow(Foundation.NSObject):
         content = _initial_content_rect(AppKit.NSScreen.mainScreen().visibleFrame())
         frame = AppKit.NSMakeRect(0, 0, content.size.width, content.size.height)
         self.view = objc.lookUpClass("WKWebView").alloc().initWithFrame_configuration_(frame, config)
-        self.window = AppKit.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
+        self.window = _AnalyticsWindow.alloc().initWithContentRect_styleMask_backing_defer_(
             content, WINDOW_STYLE, AppKit.NSBackingStoreBuffered, False,
         )
         self.window.setReleasedWhenClosed_(False)
