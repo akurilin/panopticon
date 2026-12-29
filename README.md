@@ -45,7 +45,9 @@ Both settings survive a restart.
 
 Choose **View Analytics…** from the eye menu. Click an interval to see its duration and any productive activity label. Diamonds mark reminders. A distraction can last through several checks without another reminder.
 
-Scroll over the timeline to zoom around the pointer, from 10 seconds to 24 hours. Drag left or right, hold **Shift** while scrolling, or scroll horizontally to pan. Use the presets to return to 15 minutes, an hour, or a day. Week and month views show daily totals. Select a day to open its timeline.
+**Timeline** opens on the last 24 hours. Scroll around the pointer to zoom in or out across days, months, or years. Drag left or right, hold **Shift** while scrolling, or scroll horizontally to pan. Nearby reminders share a diamond until you zoom in.
+
+**Week** and **Month** show daily totals. Select a bar to open that calendar day, or choose **Timeline** to return to your previous zoom.
 
 **Focus rate** is productive time divided by productive plus distracted time. Charts split productive time into green **Work** and pink **Social**. The Social total is already included in Productive. Waiting for an active agent or build counts as productive and is shown separately within that total. Stopped, snoozed, away (idle, locked, or asleep), off, uncertain, and unknown time all stay out of the calculation.
 

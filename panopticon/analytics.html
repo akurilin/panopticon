@@ -62,9 +62,7 @@ article {padding:21px 24px 16px}
   transform:translateX(-1px);box-shadow:0 0 0 1px var(--panel);pointer-events:none}
 .cursor:after {content:"";position:absolute;bottom:-4px;left:-4px;width:10px;height:10px;border-radius:50%;background:var(--ink)}
 #axis {position:relative;height:20px;margin-top:9px;color:var(--muted);font-size:11px}
-#axis span {position:absolute;transform:translateX(-50%)}
-#axis .first {transform:none}
-#axis .last {transform:translateX(-100%)}
+#axis span {position:absolute;transform:translateX(-50%);white-space:nowrap}
 #axis .tick:before {content:"";position:absolute;top:-9px;left:50%;height:5px;width:1px;background:var(--muted)}
 .legend {flex-wrap:wrap;gap:9px 18px;margin:18px 0}
 .legend .item,.legend small {font-size:12px}
@@ -112,8 +110,8 @@ footer {display:flex;gap:12px;flex-wrap:wrap;margin:15px 2px}
       <button id="today">Today</button>
     </div>
     <div class="switch" id="scale">
-      <button data-mode="quarter">15 min</button><button data-mode="hour">Hour</button>
-      <button data-mode="day">Day</button><button data-mode="week">Week</button><button data-mode="month">Month</button>
+      <button data-mode="timeline">Timeline</button>
+      <button data-mode="week">Week</button><button data-mode="month">Month</button>
     </div>
   </nav>
   <section class="stats" aria-label="Selected period">
@@ -150,17 +148,18 @@ const notes = {paused:"Watching stopped", snoozed:"Watching snoozed", away:"Idle
   uncertain:"Panopticon could not classify this activity", unknown:"Waiting for a reliable check",
   off:"Panopticon was closed", distracted:"Off task"};
 const SECOND = 1000, MINUTE = 60, HOUR = 60 * MINUTE, REFRESH_MS = 10 * SECOND;
-const shortSpans = {quarter: 15 * MINUTE, hour: HOUR};
-const MIN_SPAN = 10, MAX_SPAN = 24 * HOUR;
+const DAY = 24 * HOUR, MILLISECOND = 1 / SECOND;
 const DRAG_THRESHOLD = 4, PIXELS_PER_DOUBLING = 300, LINE_PIXELS = 16;
-const TICK_STEPS = [1,2,5,10,15,30,MINUTE,2*MINUTE,5*MINUTE,10*MINUTE,15*MINUTE,
-  30*MINUTE,HOUR,2*HOUR,3*HOUR,4*HOUR,6*HOUR];
-const TICK_SPACING = 85;
+const TICK_STEPS = [.001,.002,.005,.01,.02,.05,.1,.2,.5,1,2,5,10,15,30,MINUTE,2*MINUTE,
+  5*MINUTE,10*MINUTE,15*MINUTE,30*MINUTE,HOUR,2*HOUR,3*HOUR,4*HOUR,6*HOUR,12*HOUR];
+const TICK_SPACING = 96, MARKER_SPACING = 14;
+const DAYS_PER_WEEK = 7, MONTHS_PER_YEAR = 12, APPROX_MONTH = 30*DAY;
 const date = t => new Date(t * SECOND);
 const seconds = d => d.getTime() / SECOND;
 const now = () => Date.now() / SECOND;
 const format = (t, options) => date(t).toLocaleDateString("en-US", options);
-const longDate = t => format(t, {month:"short",day:"numeric",year:"numeric"});
+const dateFormatter = new Intl.DateTimeFormat("en-US", {month:"short",day:"numeric",year:"numeric"});
+const longDate = t => dateFormatter.format(date(t));
 const clock = (t, precise=false) => date(t).toTimeString().slice(0, precise ? 8 : 5);
 function inputDate(t) {
   const d = date(t);
@@ -173,6 +172,17 @@ function duration(s) {
   if (h) return h+"h "+m+"m";
   return m ? m+"m "+sec+"s" : sec+"s";
 }
+function spanLabel(span) {
+  if (span<1) return Math.max(1,Math.round(span*SECOND))+"ms";
+  if (span<MINUTE) return +span.toFixed(2)+"s";
+  const unit = span>=2*DAY ? DAY : span>=HOUR ? HOUR : MINUTE;
+  return +(span/unit).toFixed(2)+(unit===DAY ? "d" : unit===HOUR ? "h" : "m");
+}
+function timestamp(t) {
+  let label = clock(t,true);
+  if (end-start<MINUTE) label += "."+String(date(t).getMilliseconds()).padStart(3,"0");
+  return midnight(start)===midnight(end-MILLISECOND) ? label : longDate(t)+" "+label;
+}
 function node(parent, tag, text, cls) {
   const child = document.createElement(tag);
   if (cls) child.className = cls;
@@ -182,38 +192,35 @@ function node(parent, tag, text, cls) {
 }
 function color(el, state) { el.style.background = "var(--"+state+")"; }
 function percent(value) { return value*100+"%"; }
-let mode = "day", anchor = null, selected = null, start, end, data;
+// A null timeline follows the last 24 hours. Histograms leave manual zoom intact.
+let mode = "timeline", range = null, anchor = null, selected = null, start, end, data;
 let rows = [], reminders = [], loadedStart, loadedEnd;
-const grouped = () => mode==="week" || mode==="month";
+const grouped = () => mode!=="timeline";
 const midpoint = ([a,b]) => (a+b)/2;
 // Calendar boundaries use local dates so a DST change does not shift the next day.
 function shift(t, n, unit) {
-  if (shortSpans[unit]) return t+n*shortSpans[unit];
   const d = date(t);
   if (unit === "month") d.setMonth(d.getMonth()+n, 1);
-  else d.setDate(d.getDate()+n*(unit === "week" ? 7 : 1));
+  else d.setDate(d.getDate()+n*(unit === "week" ? DAYS_PER_WEEK : 1));
   return seconds(d);
 }
-function bounds(current) {
-  const t = anchor ?? current;
-  if (shortSpans[mode]) {
-    const span = shortSpans[mode];
-    end = Math.ceil(Math.min(t+span/2, current)/MINUTE)*MINUTE;
-    start = end-span;
-    return;
-  }
+function midnight(t) {
   const d = date(t);
   d.setHours(0,0,0,0);
-  if (mode === "month") d.setDate(1);
-  if (mode === "week") d.setDate(d.getDate()-(d.getDay()+6)%7);
-  start = seconds(d);
-  end = shift(start,1,mode);
+  return seconds(d);
 }
 function refresh() {
   const current = now();
-  if (mode!=="custom") {
-    bounds(current);
+  if (grouped()) {
+    const d = date(midnight(anchor ?? current));
+    if (mode==="month") d.setDate(1);
+    else d.setDate(d.getDate()-(d.getDay()+DAYS_PER_WEEK-1)%DAYS_PER_WEEK);
+    start = seconds(d);
+    end = shift(start,1,mode);
     if (end>=current) anchor = null;
+  } else {
+    start = range?.start ?? current-DAY;
+    end = range?.end ?? current;
   }
   // Keep neighboring intervals ready for smooth pans. Daily summaries stay unpadded.
   const padding = grouped() ? 0 : Math.max(HOUR,(end-start)/2);
@@ -221,47 +228,55 @@ function refresh() {
   loadedEnd = end+padding;
   window.webkit.messageHandlers.history.postMessage([loadedStart,loadedEnd,!grouped()]);
 }
-function navigate(unit, t, point=null) {
-  mode = unit;
-  anchor = t;
-  selected = point;
+function openDay(t) {
+  mode = "timeline";
+  const day = midnight(t);
+  range = {start:day, end:shift(day,1,"day"), calendarDay:true};
+  selected = null;
   refresh();
 }
 $("scale").onclick = e => {
   const unit = e.target.dataset.mode;
   if (!unit || unit===mode) return;
-  // Zoom around the inspected interval, even when viewing a previous day.
-  const point = selected ?? (anchor===null ? null : midpoint(rows.at(-1) ?? [start,end]));
-  navigate(unit,point,point);
+  if (!grouped()) anchor = selected ?? (range ? midpoint(rows.at(-1) ?? [start,end]) : null);
+  mode = unit;
+  refresh();
 };
 function pan(n) {
-  if (mode==="custom") {
+  if (grouped()) {
+    anchor = shift(start,n,mode);
+    refresh();
+  } else if (range?.calendarDay) {
+    openDay(shift(start,n,"day"));
+  } else {
     const span = end-start;
     setRange(Math.max(data.first,Math.min(now()-span,start+n*span)),span);
-    return;
   }
-  navigate(mode,shift(shortSpans[mode] ? (start+end)/2 : start,n,mode));
 }
 $("back").onclick = () => pan(-1);
 $("forward").onclick = () => pan(1);
-$("today").onclick = () => navigate("day",null);
+$("today").onclick = () => openDay(now());
 $("calendar").onchange = e => {
-  if (e.target.value) navigate("day", seconds(new Date(e.target.value+"T12:00:00")));
+  if (e.target.value) openDay(seconds(new Date(e.target.value+"T12:00:00")));
 };
 
 const viewport = $("viewport");
 let frame, drag;
 function setRange(left,span) {
   // Keep some recorded time in reach, including when history is shorter than the view.
-  start = Math.max(data.first-span+1,Math.min(now()-1,left));
+  const overlap = Math.min(1,span/2);
+  const next = Math.max(data.first-span+overlap,Math.min(now()-overlap,left));
+  // Stop only at the limits of dates the browser can represent.
+  if (!Number.isFinite(+date(next)) || !Number.isFinite(+date(next+span))) return;
+  start = next;
   end = start+span;
-  mode = "custom";
-  anchor = (start+end)/2;
+  range = {start,end};
   if (frame) return;
   frame = requestAnimationFrame(()=>{
     frame = null;
-    if (mode!=="custom") return;
-    if (start<loadedStart || end>loadedEnd) refresh();
+    if (grouped()) return;
+    // Zooming beyond all recorded history needs no larger database query.
+    if (Math.max(start,data.first)<loadedStart || Math.min(end,data.now)>loadedEnd) refresh();
     else render(data);
   });
 }
@@ -278,7 +293,7 @@ viewport.addEventListener("wheel", e=>{
     setRange(start+(e.deltaX || e.deltaY)*unit*span/box.width,span);
     return;
   }
-  const zoomed = Math.min(MAX_SPAN,Math.max(MIN_SPAN,span*2**(e.deltaY*unit/PIXELS_PER_DOUBLING)));
+  const zoomed = Math.max(MILLISECOND,span*2**(e.deltaY*unit/PIXELS_PER_DOUBLING));
   if (zoomed===span) return;
   // The same instant stays at the pointer's fractional position after scaling.
   const fraction = (e.clientX-box.left)/box.width;
@@ -340,43 +355,94 @@ function summary() {
   }
 }
 
+function timelineAxis() {
+  const axis = $("axis");
+  axis.replaceChildren();
+  const width = viewport.clientWidth, span = end-start;
+  const spacing = TICK_SPACING*span/width;
+  function tick(t,label) {
+    const x = (t-start)/span;
+    if (Math.min(x,1-x)*width < TICK_SPACING/2) return;
+    node(axis,"span",label,"tick").style.left = percent(x);
+  }
+
+  // Clock ticks stay anchored while panning. Use integer milliseconds for tight zooms.
+  const step = TICK_STEPS.find(s=>s>=spacing);
+  if (step) {
+    const ms = Math.round(step*SECOND);
+    const offset = date(start).getTimezoneOffset()*MINUTE*SECOND;
+    const first = Math.ceil((start*SECOND-offset)/ms)*ms+offset;
+    for (let time=first; time<=end*SECOND; time+=ms) {
+      const t = time/SECOND;
+      let label = clock(t,step<MINUTE);
+      if (step<1) label += "."+String(new Date(time).getMilliseconds()).padStart(3,"0");
+      if (span>DAY) label = format(t,{month:"short",day:"numeric"})+" "+label;
+      tick(t,label);
+    }
+    return;
+  }
+
+  // Align wider views to local midnights, then months and years. The number
+  // of labels depends on the plot width even when viewing years of history.
+  const d = date(midnight(start));
+  const days = [1,2,4,DAYS_PER_WEEK,2*DAYS_PER_WEEK].find(n=>n*DAY>=spacing);
+  if (days) {
+    // Use a fixed local calendar epoch so a pan never changes the tick grid.
+    const dayIndex = (seconds(d)-d.getTimezoneOffset()*MINUTE)/DAY;
+    d.setDate(d.getDate()+Math.floor(dayIndex/days)*days-dayIndex);
+    for (let t=seconds(d); t<=end; t=shift(t,days,"day"))
+      tick(t,format(t,{month:"short",day:"numeric"}));
+    return;
+  }
+  const months = spacing/APPROX_MONTH;
+  const stride = [1,2,3,6].find(n=>n>=months) ?? MONTHS_PER_YEAR*Math.ceil(months/MONTHS_PER_YEAR);
+  const monthIndex = d.getFullYear()*MONTHS_PER_YEAR+d.getMonth();
+  d.setMonth(d.getMonth()+Math.floor(monthIndex/stride)*stride-monthIndex,1);
+  for (let t=seconds(d); t<=end; t=shift(t,stride,"month"))
+    tick(t,format(t,stride>=MONTHS_PER_YEAR ? {year:"numeric"} : {month:"short",year:"numeric"}));
+}
+let plotWidth;
+new ResizeObserver(()=>{
+  if (data && !grouped() && viewport.clientWidth && plotWidth!==viewport.clientWidth) timeline();
+}).observe(viewport);
+
 function timeline() {
-  const position = t => percent((t-start)/(end-start));
+  $("plot").replaceChildren();
+  plotWidth = viewport.clientWidth;
+  // Paint only intervals that occupy a physical pixel. Totals and selection
+  // still use every original interval, even at a multi-year zoom.
+  const pixels = plotWidth*window.devicePixelRatio;
+  const position = t => Math.round((t-start)/(end-start)*pixels);
   let previous;
   for (const [a,b,state,label] of rows) {
+    const left = position(a), right = position(b);
+    if (left===right) continue;
     const piece = node($("plot"),"div",null,"piece");
-    if (state===previous) piece.classList.add("split");
+    if (state===previous && right-left>window.devicePixelRatio) piece.classList.add("split");
     previous = state;
-    piece.style.left = position(a);
-    piece.style.width = percent((b-a)/(end-start));
+    piece.style.left = percent(left/pixels);
+    piece.style.width = percent((right-left)/pixels);
     color(piece,state);
-    piece.title = clock(a,true)+" – "+clock(b,true)+" · "+(label || names[state]);
+    piece.onpointerenter = () => {
+      piece.title = timestamp(a)+" – "+timestamp(b)+" · "+(label || names[state]);
+    };
     piece.onclick = e => {
       const box = $("plot").getBoundingClientRect();
-      select(Math.max(a, Math.min(b-.001, start+(e.clientX-box.left)/box.width*(end-start))));
+      select(Math.max(a, Math.min(b-MILLISECOND, start+(e.clientX-box.left)/box.width*(end-start))));
     };
   }
-  for (const t of reminders) {
+  // Share a diamond until neighboring reminders are far enough apart to click.
+  const gap = MARKER_SPACING*(end-start)/plotWidth;
+  for (let i=0; i<reminders.length;) {
+    const first = i, t = reminders[i++];
+    while (i<reminders.length && reminders[i]-t<gap) i++;
     const marker = node($("plot"),"button","◆","marker");
-    marker.style.left = position(t);
-    marker.title = "Reminder sent at "+clock(t,true);
+    marker.style.left = percent((t-start)/(end-start));
+    marker.title = i-first===1 ? "Reminder sent at "+timestamp(t)
+      : (i-first)+" reminders · "+timestamp(t)+" – "+timestamp(reminders[i-1]);
     marker.onclick = () => select(t);
   }
-  if (mode==="custom") {
-    // Snap tick marks to the clock so they travel with the intervals during a drag.
-    const spacing = TICK_SPACING*(end-start)/viewport.clientWidth;
-    const step = TICK_STEPS.find(s=>s>=spacing) ?? TICK_STEPS.at(-1);
-    for (let t=Math.ceil(start/step)*step; t<=end; t+=step) {
-      node($("axis"),"span",clock(t,step<MINUTE),"tick").style.left = position(t);
-    }
-  } else {
-    const ticks = mode==="quarter" ? 5 : 6;
-    for (let i=0; i<=ticks; i++) {
-      const t = start+(end-start)*i/ticks;
-      const label = mode==="day" && i===ticks ? "24:00" : clock(t);
-      node($("axis"),"span",label,i===0 ? "first" : i===ticks ? "last" : "").style.left = position(t);
-    }
-  }
+  timelineAxis();
   select(selected);
 }
 function select(t) {
@@ -399,10 +465,10 @@ function select(t) {
   const point = selected ?? (a+b)/2;
   const cursor = node($("plot"),"span",null,"cursor");
   cursor.style.left = percent((point-start)/(end-start));
-  const times = reminders.filter(r=>a<=r&&r<b).map(r=>clock(r,true));
+  const times = reminders.filter(r=>a<=r&&r<b).map(timestamp);
   const info = node(detail,"div",null,"item");
   color(node(info,"i",null,"dot"),state);
-  node(info,"small",names[state]+" · "+clock(a,true)+" – "+clock(b,true)+" · "+duration(b-a));
+  node(info,"small",names[state]+" · "+timestamp(a)+" – "+timestamp(b)+" · "+duration(b-a));
   // Model output is untrusted plain text and never becomes page markup.
   node(detail,"p",state==="social" ? "Email or messaging" : label || notes[state] || names[state]);
   if (times.length) node(detail,"small","◆ "+times.join(", "));
@@ -415,7 +481,7 @@ function daily() {
     button.disabled = b<=data.first || a>=data.now;
     button.title = longDate(a)+" · "+duration(sums.productive)+" work · "+duration(sums.social)+" social · "+duration(sums.distracted)+" distracted";
     button.setAttribute("aria-label",button.title);
-    button.onclick = () => navigate("day",a);
+    button.onclick = () => openDay(a);
     for (const [state,value] of Object.entries(sums)) {
       if (!value) continue;
       const segment = node(button,"span");
@@ -440,28 +506,31 @@ function render(result) {
   const dailyView = grouped();
   $("updated").textContent = "Updated "+clock(data.now,true);
   $("since").textContent = "History since "+longDate(data.first)+" at "+clock(data.first);
-  $("calendar").value = inputDate(Math.min(end-1,data.now));
+  $("calendar").value = inputDate(Math.min(end-MILLISECOND,data.now));
   $("calendar").min = inputDate(data.first);
   $("calendar").max = inputDate(data.now);
+  const last = end-MILLISECOND;
+  const from = date(start).getFullYear()===date(last).getFullYear()
+      ? format(start,{month:"short",day:"numeric"}) : longDate(start);
   $("date").textContent = mode==="month" ? format(start,{month:"long",year:"numeric"})
-      : mode==="week" || inputDate(start)!==inputDate(end-1) ?
-        format(start,{month:"short",day:"numeric"})+" – "+longDate(end-1) : longDate(start);
+      : midnight(start)===midnight(last) ? longDate(start) : from+" – "+longDate(last);
   $("back").disabled = start<=data.first;
-  $("forward").disabled = end>=data.now;
+  $("forward").disabled = (!dailyView && !range) || end>=data.now;
   for (const button of $("scale").children) button.setAttribute("aria-pressed",button.dataset.mode===mode);
-  $("heading").textContent = dailyView ? "Daily breakdown" : mode==="custom" ? "Timeline · "+duration(Math.round(end-start)) : "Timeline";
+  $("heading").textContent = dailyView ? "Daily breakdown" : "Timeline · "+spanLabel(end-start);
   $("hint").textContent = dailyView ? "Select a day to zoom in" : "Click to inspect · Wheel to zoom · Drag or Shift + wheel to pan";
   document.querySelector(".detail").hidden = dailyView;
   viewport.classList.toggle("daily",dailyView);
-  $("plot").replaceChildren();
-  $("axis").replaceChildren();
   summary();
-  if (dailyView) daily();
-  else timeline();
+  if (dailyView) {
+    $("plot").replaceChildren();
+    $("axis").replaceChildren();
+    daily();
+  } else timeline();
 }
 refresh();
 setInterval(()=>{
-  if (!document.hidden && !drag && (!data || anchor===null || end>=data.now)) refresh();
+  if (!document.hidden && !drag && (!data || (grouped() ? anchor===null : !range) || end>=data.now)) refresh();
 },REFRESH_MS);
 </script>
 </html>
