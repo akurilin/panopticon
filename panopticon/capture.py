@@ -8,11 +8,15 @@ import re
 import subprocess
 import tempfile
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from PIL import Image
 
 _PREVENT_DISPLAY_SLEEP_RE = re.compile(r"PreventUserIdleDisplaySleep\s+(\d+)")
+# Keep a small recording pill readable even on a 6K desktop with the Dock visible.
+_DICTATION_WIDTH = 640
+_DICTATION_HEIGHT = 256
+_FINGERPRINT_SIZE = (32, 32)
 _CHROMIUM_BROWSERS = {
     "Brave Browser",
     "Google Chrome",
@@ -66,9 +70,19 @@ class FocusContext:
 
 
 @dataclass
+class Fingerprints:
+    screens: dict[int, bytes] = field(default_factory=dict)
+    bottom_centers: dict[int, bytes] = field(default_factory=dict)
+
+    def bottom_changed(self, previous: Fingerprints, threshold: float) -> bool:
+        diffs = per_display_diffs(previous.bottom_centers, self.bottom_centers)
+        return any(diff >= threshold for diff in diffs.values())
+
+
+@dataclass
 class RawScreenCapture:
     images: list[tuple[int, Image.Image]]       # (1-indexed display_num, RGB PIL image)
-    fingerprints: dict[int, bytes]              # display_num -> 32x32 grayscale bytes
+    fingerprints: Fingerprints
     frontmost_app: str
     window_title: str
     browser_url: str
@@ -268,15 +282,18 @@ def capture_raw_screens(focus: FocusContext | None = None) -> RawScreenCapture |
     expected, focused = _active_displays_and_focused()
 
     images: list[tuple[int, Image.Image]] = []
-    fingerprints: dict[int, bytes] = {}
+    fingerprints = Fingerprints()
 
     for idx in range(1, expected + 1):
         img = _capture_display_image(idx)
         if img is None:
             continue
         images.append((idx, img))
-        thumb = img.convert("L").resize((32, 32), Image.Resampling.BILINEAR)
-        fingerprints[idx] = thumb.tobytes()
+        # A small overlay barely changes the whole screen. Compare its region separately.
+        gray = img.convert("L")
+        fingerprints.screens[idx] = gray.resize(_FINGERPRINT_SIZE, Image.Resampling.BILINEAR).tobytes()
+        region = dictation_region(gray)
+        fingerprints.bottom_centers[idx] = region.resize(_FINGERPRINT_SIZE, Image.Resampling.BILINEAR).tobytes()
 
     if not images:
         return None
@@ -294,6 +311,30 @@ def capture_raw_screens(focus: FocusContext | None = None) -> RawScreenCapture |
     )
 
 
+def dictation_region(image: Image.Image) -> Image.Image:
+    """Take the bottom center before the full display is downscaled."""
+    width = min(image.width, _DICTATION_WIDTH)
+    left = (image.width - width) // 2
+    return image.crop((left, max(0, image.height - _DICTATION_HEIGHT), left + width, image.height))
+
+
+def _jpeg_base64(image: Image.Image, quality: int) -> str:
+    buf = io.BytesIO()
+    image.save(buf, format="JPEG", quality=quality)
+    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def encode_dictation_detail(raw: RawScreenCapture, quality: int) -> str:
+    # Stack the same area from each display so the widget can follow the user.
+    regions = [dictation_region(image) for _, image in raw.images]
+    detail = Image.new("RGB", (max(r.width for r in regions), sum(r.height for r in regions)))
+    top = 0
+    for region in regions:
+        detail.paste(region, (0, top))
+        top += region.height
+    return _jpeg_base64(detail, quality)
+
+
 def encode_capture(
     raw: RawScreenCapture,
     primary_max_dim: int = 1280,
@@ -309,9 +350,7 @@ def encode_capture(
         work = img.copy()
         if work.width > max_dim or work.height > max_dim:
             work.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
-        buf = io.BytesIO()
-        work.save(buf, format="JPEG", quality=jpeg_quality)
-        encoded.append((disp_idx, base64.b64encode(buf.getvalue()).decode("ascii")))
+        encoded.append((disp_idx, _jpeg_base64(work, jpeg_quality)))
 
     return encoded, (time.monotonic() - t0) * 1000.0
 

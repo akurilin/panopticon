@@ -89,8 +89,8 @@ uv run panopticon --once --notify
 - `context` adds your saved goal to the built-in baseline. Coding, email, office work, learning, and research still count as productive when you set a narrower goal.
 - `server_url` / `model`: Loopback-only `llama-server` URL and model ID selected during setup. Background checks automatically defer if a different model is currently loaded on the router.
 - `fast_poll_seconds` / `interval_seconds` control how often Panopticon checks the active app or tab (3 seconds) and screen changes (30 seconds). An app switch normally gets one poll to settle. A scheduled screen check still runs when due.
-- `diff_threshold` / `secondary_diff_threshold`: Per-display visual thresholds (`10.0` focused productive / `5.0` secondary or distracted).
+- `diff_threshold` / `secondary_diff_threshold` set the visual change thresholds (`10.0` for focused productive screens and `5.0` for secondary or distracted screens). The lower threshold also applies to the bottom center of each display so a small recording widget can trigger a check.
 - `steady_productive_seconds` / `steady_distracted_seconds`: Fallback re-check intervals (`120s` productive / `60s` distracted; skipped on completely static productive screens).
-- `idle_threshold_seconds`: Skip checks when away (default `60`; passive video players holding display-sleep assertions stay monitored).
+- `idle_threshold_seconds` pauses checks after 60 seconds without keyboard or mouse input by default. Panopticon keeps checking during visible dictation and when a video player prevents display sleep. Once it detects dictation, it rechecks on the normal screen capture schedule even if the screen stays still.
 - `notify_cooldown_seconds`: Cooldown between repeated nudges while staying distracted (default `60`; resets immediately once back on task).
 - `image_max_width` / `secondary_image_max_width`: Resolution caps for the focused display (`1280`) vs. secondary display (`768`).

@@ -20,6 +20,8 @@ Describe your goal in plain English. Here's one for a debugging session.
 
 The same site can be useful one minute and a distraction the next. Panopticon looks at what you're doing and gives you the benefit of the doubt when it's unclear.
 
+Dictating a prompt counts as work even before your words appear. Panopticon looks for a live recording widget on any display, with a closer look at the bottom center of each screen. It never accesses your microphone. An empty prompt and background music alone are no reason for a reminder.
+
 Using a whiteboard or diagramming canvas counts as productive work regardless of your goal, even while you're thinking over a blank board. If you switch away, Panopticon judges the new activity even if the board is still visible.
 
 Checking email and reading or replying to people in texts, group chats, and direct messages count as productive time labeled **Social**, whatever your goal. You can catch up on a WhatsApp group or read X DMs without a reminder. Scrolling the X or Reddit feed and reading the news still count as distractions.

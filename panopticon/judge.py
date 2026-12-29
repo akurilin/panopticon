@@ -4,11 +4,11 @@ import json
 import math
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import httpx
 
-from panopticon.capture import RawScreenCapture
+from panopticon.capture import RawScreenCapture, encode_dictation_detail
 from panopticon.config import DEFAULT_CONTEXT, Config
 
 SOCIAL_ACTIVITY = "Social"
@@ -18,6 +18,10 @@ SYSTEM_PROMPT = f"""You are Panopticon, a blunt but fair local focus monitor wat
 The user's baseline always applies. An additional goal can expand what counts as productive work, never narrow it.
 
 Rules:
+- Look for active voice dictation on ANY display, especially near the bottom center of the focused screen. Aqua Voice, Superwhisper, Wispr Flow and similar tools show a floating recording pill with audio level dots or a waveform and controls such as cancel (×) and a red stop square. The dots may be flat during a pause.
+- Set "is_dictating" only for visible live voice input. An unused microphone button, a music player, a screenshot of a widget in a document, or an AI stop button alone is insufficient. Never assume recording continues from history.
+- Active dictation is productive work even before any text appears, regardless of other screens. Return "productive" with an empty notification. Dictating is distinct from waiting for an agent.
+- An empty or unchanged prompt (e.g. ChatGPT or Codex) and background music (e.g. Spotify) are not evidence of distraction. Without clear evidence of work or a specific distraction, return "uncertain".
 - Decide "is_messaging" using ONLY the frontmost activity on the focused display. True for checking an email inbox, reading or composing email, and reading, writing or replying to people in any app. Reading alone counts. Examples: Mail, Gmail, Messages/iMessage, WhatsApp groups, Telegram chats, X or Reddit DMs. Shared links and news previews inside a conversation count as messages.
 - When "is_messaging" is true, always return "productive" with activity "{SOCIAL_ACTIVITY}" and an empty notification, regardless of the goal, topic, or other displays.
 - A background chat, a Messages button, or talking to an AI does not count as messaging people. Scrolling public feeds on X or Reddit, reading news articles, and browsing broadcast news channels are distractions.
@@ -45,6 +49,10 @@ RESPONSE_SCHEMA = {
         "schema": {
             "type": "object",
             "properties": {
+                "is_dictating": {
+                    "type": "boolean",
+                    "description": "A live voice dictation widget is visible on any current display.",
+                },
                 "is_messaging": {
                     "type": "boolean",
                     "description": "True for foreground email or messaging with people, including reading an inbox, group chat or DM.",
@@ -80,6 +88,7 @@ RESPONSE_SCHEMA = {
                 },
             },
             "required": [
+                "is_dictating",
                 "is_messaging",
                 "is_whiteboarding",
                 "is_office_work",
@@ -105,6 +114,7 @@ class Judgment:
     activity: str
     notification: str
     waiting_on_active_work: bool = False
+    is_dictating: bool = False
     infer_ms: float = 0.0
     prompt_tokens: int = 0
     completion_tokens: int = 0
@@ -133,11 +143,15 @@ def _parse_json_content(raw: str) -> dict:
     return parsed
 
 
-def _validate_judgment_dict(parsed: dict, fallback_app: str) -> tuple[str, float, str, str, bool]:
+def _validate_judgment_dict(parsed: dict, fallback_app: str) -> Judgment:
     status = parsed.get("status")
     if not isinstance(status, str) or status.strip().lower() not in _VALID_STATUSES:
         raise JudgeError(f"Invalid status field: {status!r}")
     status = status.strip().lower()
+
+    is_dictating = parsed.get("is_dictating", False)
+    if not isinstance(is_dictating, bool):
+        raise JudgeError(f"Invalid is_dictating field: {is_dictating!r}")
 
     is_messaging = parsed.get("is_messaging", False)
     if not isinstance(is_messaging, bool):
@@ -171,15 +185,26 @@ def _validate_judgment_dict(parsed: dict, fallback_app: str) -> tuple[str, float
     if not isinstance(raw_notify, str):
         raise JudgeError(f"Invalid notification field: {raw_notify!r}")
 
-    # Keep work descriptions for history, but keep conversations private.
-    if is_messaging or is_whiteboarding or is_office_work:
-        return "productive", confidence, SOCIAL_ACTIVITY if is_messaging else activity, "", raw_waiting
+    # A person speaking is actively working, even if an agent is also running.
+    if is_dictating or is_messaging or is_whiteboarding or is_office_work:
+        status = "productive"
+    if is_messaging:
+        activity = SOCIAL_ACTIVITY
+    elif is_dictating:
+        activity = "Dictating"
 
-    notification = raw_notify.strip()
-    if status == "distracted" and not notification:
-        notification = f"Off-task ({activity}). Get back to your goal."
+    notification = ""
+    if status == "distracted":
+        notification = raw_notify.strip() or f"Off-task ({activity}). Get back to your goal."
 
-    return status, confidence, activity, notification, raw_waiting
+    return Judgment(
+        status=status,
+        confidence=confidence,
+        activity=activity,
+        notification=notification,
+        waiting_on_active_work=raw_waiting and not is_dictating,
+        is_dictating=is_dictating,
+    )
 
 
 def judge_snapshot(
@@ -229,13 +254,17 @@ def judge_snapshot(
         f"{browser_line}"
         f"Displays attached{partial_note}:\n"
         + "\n".join(display_labels)
-        + "\n\nFirst decide `is_messaging`, `is_whiteboarding` and `is_office_work` from the frontmost activity on the focused display alone. "
+        + "\nThe final image shows bottom-center close-ups of these displays stacked in the same order. "
+        "Use it only to check for a live dictation widget. Decide `is_dictating` across all displays. "
+        "Decide `is_messaging`, `is_whiteboarding` and `is_office_work` from the frontmost activity on the focused display alone. "
         "Then describe the current `activity`, set `waiting_on_active_work` across all displays, "
         "and judge `status`, `confidence`, and `notification`."
     )
 
     content: list[dict] = [{"type": "text", "text": user_text}]
-    for _, b64 in encoded_images:
+    images = [b64 for _, b64 in encoded_images]
+    images.append(encode_dictation_detail(raw, config.jpeg_quality))
+    for b64 in images:
         content.append(
             {
                 "type": "image_url",
@@ -280,21 +309,15 @@ def judge_snapshot(
 
     try:
         parsed = _parse_json_content(raw_content)
-        status, confidence, activity, notification, waiting = _validate_judgment_dict(
-            parsed, raw.frontmost_app
-        )
+        judgment = _validate_judgment_dict(parsed, raw.frontmost_app)
     except JudgeError as exc:
         raise JudgeError(f"{exc} (finish_reason={finish_reason!r})") from exc
 
     usage = data.get("usage") or {}
     cached_tokens = int((usage.get("prompt_tokens_details") or {}).get("cached_tokens", 0))
 
-    return Judgment(
-        status=status,
-        confidence=confidence,
-        activity=activity,
-        notification=notification,
-        waiting_on_active_work=waiting,
+    return replace(
+        judgment,
         infer_ms=infer_ms,
         prompt_tokens=int(usage.get("prompt_tokens", 0)),
         completion_tokens=int(usage.get("completion_tokens", 0)),

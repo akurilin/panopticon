@@ -12,7 +12,7 @@ import httpx
 from PIL import Image
 
 from panopticon.backend import STARTUP_TIMEOUT, router_preset, server_processes
-from panopticon.capture import RawScreenCapture, encode_capture
+from panopticon.capture import Fingerprints, RawScreenCapture, encode_capture
 from panopticon.catalog import Model, Progress, append_preset, has_preset
 from panopticon.config import Config
 from panopticon.judge import judge_snapshot
@@ -116,7 +116,7 @@ def _validate(client: httpx.Client, name: str, url: str) -> None:
     # Exercise the real vision + structured response path without sending a screen or personal goal.
     sample = RawScreenCapture(
         images=[(1, Image.new("RGB", (256, 256), "navy"))],
-        fingerprints={},
+        fingerprints=Fingerprints(),
         frontmost_app="Preview",
         window_title="Color sample",
         browser_url="",

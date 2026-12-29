@@ -17,6 +17,7 @@ import httpx
 import objc
 
 from panopticon.capture import (
+    Fingerprints,
     FocusContext,
     RawScreenCapture,
     are_all_displays_asleep,
@@ -95,7 +96,7 @@ class FocusWatcher:
 
         # Evaluation state — strictly owned by the worker thread
         self._recent_observations: deque[str] = deque(maxlen=6)
-        self._last_fingerprints: dict[int, bytes] | None = None
+        self._last_fingerprints: Fingerprints | None = None
         self._last_focus_key: tuple[str, str] | None = None
         self._prev_poll_key: tuple[str, str] | None = None
         self._last_judgment: Judgment | None = None
@@ -105,7 +106,7 @@ class FocusWatcher:
         self._error_backoff_until_mono: float = 0.0
         self._last_assertion_mono: float = 0.0
         self._last_assertion_active: bool = False
-        self._productive_cache: dict[tuple[str, str], tuple[float, dict[int, bytes], Judgment]] = {}
+        self._productive_cache: dict[tuple[str, str], tuple[float, Fingerprints, Judgment]] = {}
         self._last_logged_router_state: RouterState | None = None
         self._was_idle: bool = False
         self._consecutive_errors: int = 0
@@ -367,6 +368,12 @@ class FocusWatcher:
             self._last_assertion_mono = now_mono
         return (not self._last_assertion_active), idle_s
 
+    def _enter_idle(self, idle_s: float) -> None:
+        if not self._was_idle:
+            self._was_idle = True
+            self.logger.info("event=idle_enter idle_s=%.1f", idle_s)
+        self._update_state(is_idle=True, idle_seconds=int(idle_s))
+
     def _record_error(self, message: str) -> None:
         self._consecutive_errors += 1
         self._error_backoff_until_mono = time.monotonic() + _ERROR_BACKOFF_SECONDS
@@ -452,13 +459,13 @@ class FocusWatcher:
             return
 
         # 1. Idle check (0% GPU; pmset cached 30s while idle)
+        # Voice input may outlast the keyboard/mouse idle threshold. Keep checking
+        # a visible recorder on the normal capture schedule until it disappears.
+        is_idle = False
         if not force:
             is_idle, idle_s = self._is_idle_without_video(cfg, now_mono)
-            if is_idle:
-                if not self._was_idle:
-                    self._was_idle = True
-                    self.logger.info("event=idle_enter idle_s=%.1f", idle_s)
-                self._update_state(is_idle=True, idle_seconds=int(idle_s))
+            if is_idle and not (self._last_judgment and self._last_judgment.is_dictating):
+                self._enter_idle(idle_s)
                 return
         if self._was_idle:
             self._was_idle = False
@@ -474,6 +481,11 @@ class FocusWatcher:
         # 3. Run local VLM inference
         judgment, encode_ms = self._run_judgment(cfg, raw, http, gen)
         if judgment is None:
+            return
+        if is_idle and not judgment.is_dictating:
+            # The recorder is gone and there was no other input. Resume idle quietly.
+            self._last_judgment = None
+            self._enter_idle(idle_s)
             return
 
         # 4. Commit verdict, telemetry, productive cache, and notifications
@@ -550,7 +562,8 @@ class FocusWatcher:
         if not self._generation_is_current(gen):
             return None
 
-        diffs = per_display_diffs(self._last_fingerprints, raw.fingerprints)
+        previous = self._last_fingerprints
+        diffs = per_display_diffs(previous.screens if previous else None, raw.fingerprints.screens)
         diffs_str = "{" + ", ".join(f"{k}:{v:.1f}" for k, v in sorted(diffs.items())) + "}"
 
         # Per-focus productive cache: switching back to a recently verified productive app/tab
@@ -558,8 +571,9 @@ class FocusWatcher:
         if not force and focus_changed and focus.key in self._productive_cache:
             cached_mono, cached_fps, cached_judgment = self._productive_cache[focus.key]
             if (now_mono - cached_mono) < _PRODUCTIVE_CACHE_TTL_SECONDS:
-                cache_diffs = per_display_diffs(cached_fps, raw.fingerprints)
-                still_matches = all(
+                cache_diffs = per_display_diffs(cached_fps.screens, raw.fingerprints.screens)
+                bottom_changed = raw.fingerprints.bottom_changed(cached_fps, cfg.secondary_diff_threshold)
+                still_matches = not bottom_changed and all(
                     dval < (cfg.diff_threshold if d == raw.focused_display else cfg.secondary_diff_threshold)
                     for d, dval in cache_diffs.items()
                 )
@@ -607,6 +621,8 @@ class FocusWatcher:
             else "initial" if no_prior
             else "focus_change" if focus_changed
             else "visual_jump" if visual_jump
+            else "dictation_recheck" if self._last_judgment and self._last_judgment.is_dictating
+            else "bottom_change" if previous and raw.fingerprints.bottom_changed(previous, cfg.secondary_diff_threshold)
             else "steady_due" if steady_effective
             else "none"
         )
@@ -700,8 +716,9 @@ class FocusWatcher:
         ):
             return
 
-        # Remember confident productive frames per focus key (skip if only productive while waiting on an agent)
-        if decision.verdict == Verdict.PRODUCTIVE and not judgment.waiting_on_active_work:
+        # Transient recording and waiting indicators must still be present on return.
+        transient = judgment.waiting_on_active_work or judgment.is_dictating
+        if decision.verdict == Verdict.PRODUCTIVE and not transient:
             self._productive_cache[focus.key] = (emit_mono, raw.fingerprints, judgment)
             if len(self._productive_cache) > 12:
                 oldest_key = min(self._productive_cache, key=lambda k: self._productive_cache[k][0])
@@ -710,12 +727,13 @@ class FocusWatcher:
             self._productive_cache.pop(focus.key, None)
 
         self.logger.info(
-            "event=judgment status=%s->%s waiting=%s conf=%.2f app=%r url=%r disp=%d/%d(%d) "
+            "event=judgment status=%s->%s waiting=%s dictating=%s conf=%.2f app=%r url=%r disp=%d/%d(%d) "
             "model=%s trigger=%s diffs=%s cap=%.0fms enc=%.0fms inf=%.0fms "
             "tok=%d/%d(cached=%d,reas=%d) finish=%s activity=%r",
             judgment.status,
             decision.verdict.value,
             judgment.waiting_on_active_work,
+            judgment.is_dictating,
             judgment.confidence,
             raw.frontmost_app,
             raw.browser_url[:80],

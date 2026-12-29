@@ -58,6 +58,7 @@ def _run_once(config: Config, notify: bool) -> int:
                 "browser_url": raw.browser_url,
                 "displays_captured": f"{len(raw.images)}/{raw.expected_displays}",
                 "focused_display": raw.focused_display,
+                "is_dictating": judgment.is_dictating,
                 "waiting_on_active_work": judgment.waiting_on_active_work,
                 "status": judgment.status,
                 "confidence": judgment.confidence,
