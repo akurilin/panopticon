@@ -74,6 +74,8 @@ Setup can reuse a running llama.cpp server and asks before downloading a model. 
 
 Allow Screen Recording in **System Settings → Privacy & Security**, then click the eye and choose **Set Current Context / Goal…**.
 
-**Privacy note** — Setup and model downloads use the internet. Local diagnostic logs can include URLs and descriptions of your activity, so review them before sharing.
+**Privacy note** — Setup and model downloads use the internet. Panopticon saves diagnostic logs and the images submitted for each focus check in the macOS temporary directory. Choose **Show Log in Finder** to locate them. The logs can contain URLs, goals, and activity descriptions. The screenshot archives can contain anything visible on any display. Review them before sharing.
+
+Panopticon keeps up to 1 GB of screenshot archives, discarding the oldest first. Temporary files can survive restarts until macOS removes them. Analytics stays separate.
 
 [Setup guide, model choices, and settings →](SETUP.md)

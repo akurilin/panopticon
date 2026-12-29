@@ -11,6 +11,7 @@ import httpx
 
 from panopticon.capture import RawScreenCapture, encode_dictation_detail
 from panopticon.config import DEFAULT_CONTEXT, Config
+from panopticon.diagnostics import save_check
 
 SOCIAL_ACTIVITY = "Social"
 
@@ -253,6 +254,7 @@ def judge_snapshot(
     *,
     autoload: bool = True,
     display_diffs: dict[int, float] | None = None,
+    save_images: bool = True,
 ) -> Judgment:
     """Send encoded screenshot(s) + goal to local llama-server and strictly validate the JSON result."""
     history_block = (
@@ -303,8 +305,11 @@ def judge_snapshot(
     )
 
     content: list[dict] = [{"type": "text", "text": user_text}]
+    detail = encode_dictation_detail(raw, config.jpeg_quality)
+    if save_images:
+        save_check(encoded_images, detail)
     images = [b64 for _, b64 in encoded_images]
-    images.append(encode_dictation_detail(raw, config.jpeg_quality))
+    images.append(detail)
     for b64 in images:
         content.append(
             {

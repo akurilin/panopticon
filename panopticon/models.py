@@ -127,7 +127,7 @@ def _validate(client: httpx.Client, name: str, url: str) -> None:
     )
     config = Config(server_url=url, model=name, context="Reviewing a color sample.")
     images, _ = encode_capture(sample)
-    judge_snapshot(sample, images, config, [], client=client, autoload=False)
+    judge_snapshot(sample, images, config, [], client=client, autoload=False, save_images=False)
 
 
 def switch_model(

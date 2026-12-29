@@ -55,11 +55,15 @@ Use the server root without `/v1`. Choose a model that accepts images and suppor
 ./setup --gguf /path/to/model.gguf --mmproj /path/to/mmproj.gguf
 ```
 
-Setup briefly starts the new router to verify the preset. Panopticon then starts it on loopback as needed and stops it on normal quit. It runs offline with one slot, an 8,192-token context and idle sleep after five minutes. Check `logs/llama-server.log` for startup errors. No login service is installed.
+Setup briefly starts the new router to verify the preset. Panopticon then starts it on loopback as needed and stops it on normal quit. It runs offline with one slot, an 8,192-token context and idle sleep after five minutes. Check `panopticon-llama-server.log` in the macOS temporary directory for startup errors. No login service is installed.
 
 ## Privacy
 
-Inference runs on your Mac. Use a trusted local server because it receives screenshots, window titles, browser context and your goal. Local logs can include URLs and activity descriptions. Git ignores `logs/`, `config.json`, `config.state.json`, `.llama/`, `.venv/` and the built app. If you add a shared preset that uses downloaded weights, keep the files in `.llama/` in place.
+Inference runs on your Mac. Use a trusted local server because it receives screenshots, window titles, browser context and your goal. Shared servers manage their own logs. Git ignores `logs/`, `config.json`, `config.state.json`, `.llama/`, `.venv/` and the built app. If you add a shared preset that uses downloaded weights, keep the files in `.llama/` in place.
+
+The watcher writes `panopticon.log` directly in the macOS temporary directory (`$TMPDIR`). Logs can include URLs, goals, activity descriptions and reminder text. Each `event=check_images` entry names a timestamped ZIP beside the log. It contains the JPEGs sent to the model, including a bottom-center close-up for dictation detection. One-shot CLI checks also save these images. Skipped checks and synthetic model validation produce no archives.
+
+The oldest archives are removed as needed to keep their combined size within 1 GB. Logs rotate at 5 MiB with five backups. There is no startup purge. macOS can remove temporary files independently. Analytics and settings remain persistent.
 
 ## Menu Bar Controls
 
@@ -68,7 +72,8 @@ Inference runs on your Mac. Use a trusted local server because it receives scree
 - **Stop Watching** shows a red square. Automatic checks stay off across relaunches and reboots until you choose **Start Watching**.
 - **Snooze 5 Minutes** shows two gold pause bars and keeps its original end time, including time asleep or powered off. Choose **Resume Watching** to end it early. Panopticon saves only the mode and snooze deadline in a local, Git-ignored `config.state.json` beside your settings, then removes the file on resume.
 - **Test Notification** — preview the custom floating Panopticon alert banner.
-- **Open Logs Folder / Open config.json** — edits to `config.json` reload automatically without restarting.
+- **Show Log in Finder** — reveals the diagnostic log alongside the screenshot archives.
+- **Open config.json** — edits to `config.json` reload automatically without restarting.
 - **Quit Panopticon** — exits cleanly.
 
 ## Useful CLI Commands
@@ -84,7 +89,7 @@ uv run panopticon --once
 uv run panopticon --once --notify
 ```
 
-The one-shot command uses the same confidence and waiting rules as the menu bar. Its JSON includes the original model verdict in `raw_status` and the final verdict in `status`. The watcher also logs the model verdict and category flags in `logs/panopticon.log`.
+The one-shot command uses the same confidence and waiting rules as the menu bar. Its JSON includes the original model verdict in `raw_status` and the final verdict in `status`. The watcher also logs the model verdict and category flags in `panopticon.log`.
 
 ## Configuration (`config.json`)
 

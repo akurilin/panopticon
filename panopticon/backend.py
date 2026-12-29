@@ -10,7 +10,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlparse
 
-from panopticon.config import Config, DEFAULT_LOG_DIR, PROJECT_ROOT
+from panopticon.config import Config, PROJECT_ROOT
+from panopticon.diagnostics import ROUTER_LOG_PATH
 
 LOCAL_DIR = PROJECT_ROOT / ".llama"
 PRESET = LOCAL_DIR / "models.ini"
@@ -74,9 +75,7 @@ def local_router(config: Config, *, wait: bool):
         return
 
     address = urlparse(config.server_url)
-    DEFAULT_LOG_DIR.mkdir(exist_ok=True)
-    log = DEFAULT_LOG_DIR / "llama-server.log"
-    with log.open("w") as output:
+    with ROUTER_LOG_PATH.open("w") as output:
         process = subprocess.Popen(
             [
                 str(SERVER),
@@ -101,7 +100,7 @@ def local_router(config: Config, *, wait: bool):
             deadline = time.monotonic() + STARTUP_TIMEOUT
             while not listening():
                 if process.poll() is not None or time.monotonic() >= deadline:
-                    raise RuntimeError(f"Could not start llama-server. See {log}")
+                    raise RuntimeError(f"Could not start llama-server. See {ROUTER_LOG_PATH}")
                 time.sleep(PROBE_INTERVAL)
         yield
     finally:

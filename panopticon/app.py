@@ -9,7 +9,8 @@ from PyObjCTools import AppHelper
 import rumps
 
 from panopticon.analytics import AnalyticsWindow
-from panopticon.config import Config, DEFAULT_LOG_DIR
+from panopticon.config import Config
+from panopticon.diagnostics import LOG_PATH
 from panopticon.history import HEARTBEAT_SECONDS
 from panopticon.model_menu import ModelMenu
 from panopticon.policy import SNOOZE_MINUTES, UserMode, derive_presentation
@@ -103,7 +104,7 @@ class PanopticonApp(rumps.App):
             "Set Current Context / Goal…", callback=self._edit_context
         )
         self.test_notify_item = rumps.MenuItem("Test Notification", callback=self._test_notification)
-        self.open_logs_item = rumps.MenuItem("Open Logs Folder", callback=self._open_logs)
+        self.open_logs_item = rumps.MenuItem("Show Log in Finder", callback=self._open_logs)
         self.open_config_item = rumps.MenuItem("Open config.json", callback=self._open_config)
         self.quit_item = rumps.MenuItem("Quit Panopticon", callback=self._quit)
 
@@ -244,8 +245,7 @@ class PanopticonApp(rumps.App):
         )
 
     def _open_logs(self, _sender) -> None:
-        DEFAULT_LOG_DIR.mkdir(parents=True, exist_ok=True)
-        subprocess.Popen(["open", str(DEFAULT_LOG_DIR)])
+        subprocess.Popen(["open", "-R", str(LOG_PATH)])
 
     def _open_analytics(self, _sender) -> None:
         if self.analytics is None:

@@ -29,7 +29,8 @@ from panopticon.capture import (
     has_display_sleep_assertion,
     per_display_diffs,
 )
-from panopticon.config import Config, DEFAULT_LOG_DIR, save_json
+from panopticon.config import Config, save_json
+from panopticon.diagnostics import LOG_PATH
 from panopticon.history import History
 from panopticon.judge import JudgeError, Judgment, judge_snapshot
 from panopticon.policy import SNOOZE_MINUTES, UserMode, Verdict, WatcherState, continued_feed, decide_notification
@@ -50,13 +51,12 @@ def _format_diffs(diffs: dict[int, float]) -> str:
 
 
 def _setup_logger() -> logging.Logger:
-    DEFAULT_LOG_DIR.mkdir(parents=True, exist_ok=True)
     logger = logging.getLogger("panopticon")
     if not logger.handlers:
         logger.setLevel(logging.INFO)
         fmt = logging.Formatter("%(asctime)s [%(levelname)s] %(message)s")
         file_handler = RotatingFileHandler(
-            DEFAULT_LOG_DIR / "panopticon.log",
+            LOG_PATH,
             maxBytes=5 * 1024 * 1024,
             backupCount=5,
             encoding="utf-8",

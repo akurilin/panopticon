@@ -9,7 +9,6 @@ from urllib.parse import urlparse
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_PATH = PROJECT_ROOT / "config.json"
-DEFAULT_LOG_DIR = PROJECT_ROOT / "logs"
 
 DEFAULT_CONTEXT = (
     "Help me stay focused on software engineering and everyday work. "
