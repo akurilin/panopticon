@@ -47,6 +47,8 @@ Choose **View Analytics…** from the eye menu. Click a colored block to highlig
 
 **Timeline** opens on the last 24 hours. Scroll around the pointer to zoom in or out across days, months, or years. Drag left or right, hold **Shift** while scrolling, or scroll horizontally to pan. Nearby reminders share a diamond until you zoom in.
 
+**Time by activity** updates as you pan and zoom. Each bar counts only the portion of each interval visible on the timeline. Work and Social appear first, followed by neutral states and then Distracted. The longest duration in view sets the chart scale.
+
 **Week** and **Month** show daily totals. Select a bar to open that calendar day, or choose **Timeline** to return to your previous zoom.
 
 **Focus rate** is productive time divided by productive plus distracted time. Charts split productive time into green **Work** and pink **Social**. The Social total is already included in Productive. Waiting for an active agent or build counts as productive and is shown separately within that total. Stopped, snoozed, away (idle, locked, or asleep), off, uncertain, and unknown time all stay out of the calculation.

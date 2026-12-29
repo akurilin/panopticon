@@ -20,10 +20,10 @@
 body {margin:0 auto;padding:clamp(30px,4vh,48px) clamp(20px,4vw,54px);max-width:1440px;background:var(--paper);
   color:var(--ink);font:14px/1.4 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;
   font-variant-numeric:tabular-nums}
-/* Give extra window height to the chart while keeping the controls in reach. */
+/* Only the histograms grow with the window. Keep the timeline a compact strip. */
 body,main,article,#viewport {display:flex;flex-direction:column}
 body {min-height:100vh}
-main,article,#viewport,#plot {flex:1 0 auto}
+main,article:has(.daily),.daily,.daily #plot,#activity,#bars {flex:1 0 auto}
 h1,h2,p {margin:0}
 h1 {font-size:28px;letter-spacing:-.9px;font-weight:650}
 h2 {font-size:16px;font-weight:600}
@@ -71,7 +71,8 @@ article {padding:21px 24px 16px}
 #axis .tick:before {content:"";position:absolute;top:-9px;left:50%;height:5px;width:1px;background:var(--muted)}
 .legend {flex-wrap:wrap;gap:9px 18px;margin:18px 0}
 .legend .item,.legend small {font-size:12px}
-.detail {border-top:1px solid var(--edge);padding-top:15px;min-height:70px}
+/* Reserve a line for reminders so panning past one doesn't shift the chart. */
+.detail {border-top:1px solid var(--edge);margin-top:12px;padding-top:12px;min-height:74px}
 #description {flex:1;min-width:0;overflow-wrap:anywhere}
 #description p {margin-top:3px;font-weight:500}
 #viewport.daily {padding-top:20px}
@@ -81,6 +82,19 @@ article {padding:21px 24px 16px}
 .day:hover {filter:brightness(.93)}
 .daily #axis {display:flex;gap:5px}
 .daily #axis div {flex:1;text-align:center}
+#activity {margin-top:18px}
+#bars {display:flex;margin:38px 0 28px;min-height:84px;border-bottom:1px solid var(--edge);
+  background:linear-gradient(var(--soft) 1px,transparent 1px) 0 0 / 100% 33.333%}
+.column {flex:1;min-width:0;position:relative;display:flex;align-items:end;justify-content:center}
+.bar {width:58%;max-width:80px;border-radius:5px 5px 0 0;position:relative;transition:height 180ms ease-out}
+.bar:not(.empty) {min-height:1px}
+.bar span,.column .item {position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap}
+.bar span {bottom:calc(100% + 5px);font-size:13px;font-weight:550}
+.bar.empty span {color:var(--muted);font-weight:400}
+.column .item {top:calc(100% + 9px)}
+@media(prefers-reduced-motion:reduce) {
+  .bar {transition:none}
+}
 footer {display:flex;gap:12px;flex-wrap:wrap;margin:15px 2px}
 #failure {padding:15px;background:var(--soft);border-radius:10px}
 [hidden] {display:none!important}
@@ -92,10 +106,22 @@ footer {display:flex;gap:12px;flex-wrap:wrap;margin:15px 2px}
   article {padding:16px}
   .daily #plot,.daily #axis {gap:2px}
 }
-@media(max-height:720px) {
-  body {padding-block:16px}
+@media(max-width:960px) {
+  .bar span,.column .item {font-size:11px}
+  .column .dot {display:none}
+}
+@media(max-height:940px) {
+  body {padding-block:22px}
   header {margin-bottom:14px}
   .stats,.legend {margin-block:12px}
+  #activity {margin-top:12px}
+  footer {margin-bottom:0}
+}
+@media(max-height:850px) {
+  body {padding-block:16px}
+  .metric {padding-block:12px}
+  .value {font-size:clamp(19px,3vw,30px);margin-block:4px}
+  article {padding-block:14px}
 }
 </style>
 <header>
@@ -146,6 +172,10 @@ footer {display:flex;gap:12px;flex-wrap:wrap;margin:15px 2px}
       <div id="description" aria-live="polite"></div>
       <button class="arrow" id="next" aria-label="Next interval">›</button>
     </div>
+  </article>
+  <article id="activity" aria-labelledby="activityTitle">
+    <div class="row"><h2 id="activityTitle">Time by activity</h2><small id="recorded"></small></div>
+    <div id="bars"></div>
   </article>
   <footer><span id="since"></span><span>Work and Social both count as productive time.</span></footer>
 </main>
@@ -346,6 +376,30 @@ function totals(source) {
   for (const [a,b,state] of source) result[state]+=b-a;
   return result;
 }
+// Keep columns in place across pans so even a category dropping to zero animates.
+// Work and Social count toward focus. The middle states are neutral.
+const activityOrder = ["productive","social","uncertain","unknown","away","snoozed","paused","off","distracted"];
+const columns = activityOrder.map(state=>{
+  const column = node($("bars"),"div",null,"column");
+  const label = node(column,"div",null,"item");
+  color(node(label,"i",null,"dot"),state);
+  node(label,"span",names[state]);
+  const bar = node(column,"div",null,"bar");
+  color(bar,state);
+  return {state,bar,value:node(bar,"span")};
+});
+function activityChart(sums) {
+  const times = Object.values(sums);
+  const total = times.reduce((a,b)=>a+b,0);
+  const longest = Math.max(...times);
+  $("recorded").textContent = total ? duration(total)+" recorded in view" : "No recorded time";
+  for (const {state,bar,value} of columns) {
+    const time = sums[state];
+    bar.style.height = percent(longest ? time/longest : 0);
+    bar.classList.toggle("empty",!time);
+    value.textContent = duration(time);
+  }
+}
 function summary() {
   const visible = clip(rows,start,end);
   const sums = totals(visible);
@@ -360,6 +414,8 @@ function summary() {
   $("waiting").textContent = duration(waiting)+" waiting";
   $("episodes").textContent = episodes===1 ? "1 interval" : episodes+" intervals";
   $("count").textContent = reminders.length;
+  // The chart doubles as the timeline legend. Daily bars keep their compact key.
+  if (!grouped()) return activityChart(sums);
   $("legend").replaceChildren();
   for (const [state,label] of Object.entries(names)) {
     if (!sums[state] && !["productive","social","distracted"].includes(state)) continue;
@@ -536,6 +592,8 @@ function render(result) {
   $("heading").textContent = dailyView ? "Daily breakdown" : "Timeline · "+spanLabel(end-start);
   $("hint").textContent = dailyView ? "Select a day to zoom in" : "Click a block to select · Wheel to zoom · Drag or Shift + wheel to pan";
   document.querySelector(".detail").hidden = dailyView;
+  $("activity").hidden = dailyView;
+  $("legend").hidden = !dailyView;
   viewport.classList.toggle("daily",dailyView);
   summary();
   if (dailyView) {
