@@ -9,8 +9,17 @@ import subprocess
 import tempfile
 import time
 from dataclasses import dataclass, field
+from functools import cache
 
 from PIL import Image
+
+_CG_ON_SCREEN_ONLY = 1
+_CG_EXCLUDE_DESKTOP_ELEMENTS = 1 << 4
+_CG_NULL_WINDOW_ID = 0
+_CG_NORMAL_WINDOW_LAYER = 0
+_MAX_DISPLAYS = 16
+WindowBounds = tuple[float, float, float, float]
+FocusKey = tuple[str, int, str]
 
 _PREVENT_DISPLAY_SLEEP_RE = re.compile(r"PreventUserIdleDisplaySleep\s+(\d+)")
 # Keep a small recording pill readable even on a 6K desktop with the Dock visible.
@@ -61,12 +70,14 @@ class FocusContext:
     window_title: str = ""
     browser_url: str = ""
     browser_title: str = ""
+    window_id: int = _CG_NULL_WINDOW_ID
+    window_bounds: WindowBounds | None = None
 
     @property
-    def key(self) -> tuple[str, str]:
-        # Key by (app, URL without #fragment); omit volatile tab titles like "(1) Home / X"
-        base_url = self.browser_url.split("#", 1)[0] if self.browser_url else ""
-        return (self.app, base_url)
+    def key(self) -> FocusKey:
+        # Only use the title when no URL identifies a tab or conversation.
+        location = self.browser_url.split("#", 1)[0] if self.browser_url else self.window_title
+        return self.app, self.window_id, location
 
 
 @dataclass
@@ -87,7 +98,7 @@ class RawScreenCapture:
     window_title: str
     browser_url: str
     browser_title: str
-    focused_display: int                        # 1-indexed display where cursor/focus lives
+    focused_display: int                        # 1-indexed display containing most of the front window
     expected_displays: int
     capture_ms: float
 
@@ -97,10 +108,9 @@ def are_all_displays_asleep() -> bool:
     if _CG is None:
         return False
     try:
-        max_displays = 16
-        displays = (ctypes.c_uint32 * max_displays)()
+        displays = (ctypes.c_uint32 * _MAX_DISPLAYS)()
         count = ctypes.c_uint32(0)
-        err = _CG.CGGetActiveDisplayList(max_displays, displays, ctypes.byref(count))
+        err = _CG.CGGetActiveDisplayList(_MAX_DISPLAYS, displays, ctypes.byref(count))
         if err != 0:
             return False
         if count.value == 0:
@@ -176,59 +186,85 @@ def get_active_browser_tab(app_name: str) -> tuple[str, str]:
     return "", ""
 
 
-def get_focus_context(include_system_title: bool = False) -> FocusContext:
-    """Fast 0%-GPU check of frontmost app plus active browser tab URL & title."""
+@cache
+def _window_list_function():
+    # Bridge CoreGraphics' retained CFArray through the existing PyObjC runtime.
+    import objc
+    from Foundation import NSBundle
+
+    bundle = NSBundle.bundleWithPath_("/System/Library/Frameworks/CoreGraphics.framework")
+    functions = {}
+    name = "CGWindowListCopyWindowInfo"
+    objc.loadBundleFunctions(bundle, functions, [
+        (name, b"@II", "", {"retval": {"already_retained": True}}),
+    ])
+    return functions[name]
+
+
+def _front_window(pid: int) -> tuple[int, str, WindowBounds | None]:
+    # Windows arrive front to back. Skip menu bars, overlays and desktop items.
+    options = _CG_ON_SCREEN_ONLY | _CG_EXCLUDE_DESKTOP_ELEMENTS
+    for window in _window_list_function()(options, _CG_NULL_WINDOW_ID) or ():
+        if window.get("kCGWindowOwnerPID") != pid or window.get("kCGWindowLayer") != _CG_NORMAL_WINDOW_LAYER:
+            continue
+        rect = window["kCGWindowBounds"]
+        if rect["Width"] > 0 and rect["Height"] > 0:
+            bounds = (rect["X"], rect["Y"], rect["Width"], rect["Height"])
+            return int(window["kCGWindowNumber"]), str(window.get("kCGWindowName") or ""), bounds
+    return _CG_NULL_WINDOW_ID, "", None
+
+
+def get_focus_context() -> FocusContext:
+    """Read the front app, window and active browser tab without activating them."""
     app_name = "Unknown"
+    window_id, title, bounds = _CG_NULL_WINDOW_ID, "", None
     try:
         import AppKit
 
         front = AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()
         if front is not None and front.localizedName():
             app_name = str(front.localizedName())
+            window_id, title, bounds = _front_window(front.processIdentifier())
     except Exception:
+        # Keep browser metadata and fall back to the cursor if geometry is unavailable.
         pass
 
     browser_url, browser_title = get_active_browser_tab(app_name)
-    win_title = browser_title
-
-    if not win_title and include_system_title:
-        script = """
-        tell application "System Events"
-            set frontApp to first application process whose frontmost is true
-            return name of front window of frontApp
-        end tell
-        """
-        try:
-            win_title = subprocess.check_output(
-                ["osascript", "-e", script],
-                text=True,
-                timeout=1.5,
-                stderr=subprocess.DEVNULL,
-            ).strip()
-        except Exception:
-            pass
-
     return FocusContext(
         app=app_name,
-        window_title=win_title,
+        window_title=browser_title or title,
         browser_url=browser_url,
         browser_title=browser_title,
+        window_id=window_id,
+        window_bounds=bounds,
     )
 
 
-def _active_displays_and_focused() -> tuple[int, int]:
-    """Return (display_count, 1-indexed focused_display) via CoreGraphics + mouse position."""
+def _overlap_area(window: WindowBounds, display: _CGRect) -> float:
+    x, y, width, height = window
+    left, top = display.origin.x, display.origin.y
+    overlap_x = min(x + width, left + display.size.width) - max(x, left)
+    overlap_y = min(y + height, top + display.size.height) - max(y, top)
+    return max(0, overlap_x) * max(0, overlap_y)
+
+
+def _active_displays_and_focused(window: WindowBounds | None) -> tuple[int, int]:
+    """Prefer the front window when keyboard focus and the mouse are on different displays."""
     if _CG is None:
         return 1, 1
     try:
-        max_displays = 16
-        displays = (ctypes.c_uint32 * max_displays)()
+        displays = (ctypes.c_uint32 * _MAX_DISPLAYS)()
         count = ctypes.c_uint32(0)
-        err = _CG.CGGetActiveDisplayList(max_displays, displays, ctypes.byref(count))
+        err = _CG.CGGetActiveDisplayList(_MAX_DISPLAYS, displays, ctypes.byref(count))
         if err != 0 or count.value < 1:
             return 1, 1
 
         n = int(count.value)
+        if window is not None:
+            areas = [_overlap_area(window, _CG.CGDisplayBounds(displays[i])) for i in range(n)]
+            if max(areas) > 0:
+                return n, areas.index(max(areas)) + 1
+
         focused = 1
         try:
             import AppKit
@@ -278,8 +314,8 @@ def _capture_display_image(display_index: int) -> Image.Image | None:
 def capture_raw_screens(focus: FocusContext | None = None) -> RawScreenCapture | None:
     """Capture all displays and compute per-display 32x32 fingerprints before any JPEG re-encoding."""
     t0 = time.monotonic()
-    ctx = focus if focus is not None else get_focus_context(include_system_title=True)
-    expected, focused = _active_displays_and_focused()
+    ctx = focus if focus is not None else get_focus_context()
+    expected, focused = _active_displays_and_focused(ctx.window_bounds)
 
     images: list[tuple[int, Image.Image]] = []
     fingerprints = Fingerprints()
@@ -295,7 +331,8 @@ def capture_raw_screens(focus: FocusContext | None = None) -> RawScreenCapture |
         region = dictation_region(gray)
         fingerprints.bottom_centers[idx] = region.resize(_FINGERPRINT_SIZE, Image.Resampling.BILINEAR).tobytes()
 
-    if not images:
+    # A secondary screen alone cannot establish the foreground activity.
+    if focused not in fingerprints.screens:
         return None
 
     return RawScreenCapture(

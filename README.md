@@ -20,6 +20,10 @@ Describe your goal in plain English. Here's one for a debugging session.
 
 The same site can be useful one minute and a distraction the next. Panopticon looks at what you're doing and gives you the benefit of the doubt when it's unclear.
 
+On multiple displays, Panopticon focuses on the screen containing most of the front window. It uses the mouse position as a fallback. When a browser URL is unavailable, it checks the window ID and title for changes and skips reuse of earlier productive verdicts.
+
+If you change pages during a check, Panopticon drops the old reminder. After two consecutive distracted checks on the same public X or Reddit feed, it can still remind you while you move between posts in that window. Switching to a direct message drops the feed reminder.
+
 Audio apps are neutral, even when you're choosing music or adjusting a mixer. Spotify, audio meters, and similar tools alone stay out of your focus rate. If you code or scroll a social feed while music plays, Panopticon judges the coding or scrolling.
 
 Dictating a prompt counts as work even before your words appear. Panopticon looks for a live recording widget on any display, with a closer look at the bottom center of each screen. It never accesses your microphone. An empty prompt and background music alone are no reason for a reminder.

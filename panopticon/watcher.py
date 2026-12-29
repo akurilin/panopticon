@@ -19,6 +19,7 @@ import objc
 from panopticon.capture import (
     Fingerprints,
     FocusContext,
+    FocusKey,
     RawScreenCapture,
     are_all_displays_asleep,
     capture_raw_screens,
@@ -31,7 +32,7 @@ from panopticon.capture import (
 from panopticon.config import Config, DEFAULT_LOG_DIR, save_json
 from panopticon.history import History
 from panopticon.judge import JudgeError, Judgment, judge_snapshot
-from panopticon.policy import SNOOZE_MINUTES, UserMode, Verdict, WatcherState, decide_notification
+from panopticon.policy import SNOOZE_MINUTES, UserMode, Verdict, WatcherState, continued_feed, decide_notification
 from panopticon.server import RouterClient, RouterState
 
 NotifyCallback = Callable[[str, str, str, str], None]  # (message, title, subtitle, style)
@@ -42,6 +43,10 @@ _PRODUCTIVE_CACHE_TTL_SECONDS = 120.0
 _STATIC_SCREEN_DIFF = 2.0
 _SECONDS_PER_MINUTE = 60
 _WAITING_FOR_CHECK = "Waiting for check…"
+
+
+def _format_diffs(diffs: dict[int, float]) -> str:
+    return "{" + ", ".join(f"{k}:{v:.1f}" for k, v in sorted(diffs.items())) + "}"
 
 
 def _setup_logger() -> logging.Logger:
@@ -97,8 +102,8 @@ class FocusWatcher:
         # Evaluation state — strictly owned by the worker thread
         self._recent_observations: deque[str] = deque(maxlen=6)
         self._last_fingerprints: Fingerprints | None = None
-        self._last_focus_key: tuple[str, str] | None = None
-        self._prev_poll_key: tuple[str, str] | None = None
+        self._last_focus: FocusContext | None = None
+        self._prev_poll_key: FocusKey | None = None
         self._last_judgment: Judgment | None = None
         self._last_capture_mono: float = 0.0
         self._last_inference_mono: float = 0.0
@@ -106,7 +111,7 @@ class FocusWatcher:
         self._error_backoff_until_mono: float = 0.0
         self._last_assertion_mono: float = 0.0
         self._last_assertion_active: bool = False
-        self._productive_cache: dict[tuple[str, str], tuple[float, Fingerprints, Judgment]] = {}
+        self._productive_cache: dict[FocusKey, tuple[float, Fingerprints, Judgment]] = {}
         self._last_logged_router_state: RouterState | None = None
         self._was_idle: bool = False
         self._consecutive_errors: int = 0
@@ -311,7 +316,7 @@ class FocusWatcher:
         self._recent_observations.clear()
         self._productive_cache.clear()
         self._last_fingerprints = None
-        self._last_focus_key = None
+        self._last_focus = None
         self._prev_poll_key = None
         self._last_judgment = None
         self._last_capture_mono = 0.0
@@ -476,10 +481,10 @@ class FocusWatcher:
         due = self._check_triggers(cfg, now_mono, force, http, gen)
         if due is None:
             return
-        focus, raw, trigger_reason, diffs_str, observed_at = due
+        focus, raw, trigger_reason, diffs, observed_at = due
 
         # 3. Run local VLM inference
-        judgment, encode_ms = self._run_judgment(cfg, raw, http, gen)
+        judgment, encode_ms = self._run_judgment(cfg, raw, http, gen, diffs)
         if judgment is None:
             return
         if is_idle and not judgment.is_dictating:
@@ -489,7 +494,7 @@ class FocusWatcher:
             return
 
         # 4. Commit verdict, telemetry, productive cache, and notifications
-        self._commit_judgment(cfg, focus, raw, judgment, encode_ms, trigger_reason, diffs_str,
+        self._commit_judgment(cfg, focus, raw, judgment, encode_ms, trigger_reason, _format_diffs(diffs),
                               force, gen, observed_at)
 
     def _check_triggers(
@@ -499,14 +504,15 @@ class FocusWatcher:
         force: bool,
         http: httpx.Client,
         gen: int,
-    ) -> tuple[FocusContext, RawScreenCapture, str, str, float] | None:
-        focus = get_focus_context(include_system_title=False)
+    ) -> tuple[FocusContext, RawScreenCapture, str, dict[int, float], float] | None:
+        focus = get_focus_context()
+        focus_changed = self._last_focus is not None and focus.key != self._last_focus.key
         settled = focus.key == self._prev_poll_key
         visual_poll_due = (now_mono - self._last_capture_mono) >= cfg.interval_seconds
 
         # Debounce focus changes without skipping a scheduled screen observation.
         if not settled and not force and not visual_poll_due and self._last_judgment is not None:
-            if focus.key != self._last_focus_key:
+            if focus_changed:
                 self.logger.info("event=focus_settling app=%r url=%r", focus.app, focus.browser_url[:80])
             self._prev_poll_key = focus.key
             return None
@@ -514,12 +520,12 @@ class FocusWatcher:
 
         with self._lock:
             no_prior = self._last_judgment is None or self._state.verdict == Verdict.NONE
-        focus_changed = self._last_focus_key is not None and focus.key != self._last_focus_key
-        steady_limit = (
-            cfg.steady_distracted_seconds
-            if (self._last_judgment is not None and self._last_judgment.status == "distracted")
-            else cfg.steady_productive_seconds
-        )
+        # A finished agent may only lose a few pixels. Recheck waiting on the
+        # shorter schedule even if the display fingerprints stay unchanged.
+        last = self._last_judgment
+        waiting = last is not None and last.waiting_on_active_work
+        recheck_soon = waiting or (last is not None and last.status == "distracted")
+        steady_limit = cfg.steady_distracted_seconds if recheck_soon else cfg.steady_productive_seconds
         steady_due = (now_mono - self._last_inference_mono) >= steady_limit
 
         if not (force or no_prior or focus_changed or visual_poll_due or steady_due):
@@ -564,7 +570,6 @@ class FocusWatcher:
 
         previous = self._last_fingerprints
         diffs = per_display_diffs(previous.screens if previous else None, raw.fingerprints.screens)
-        diffs_str = "{" + ", ".join(f"{k}:{v:.1f}" for k, v in sorted(diffs.items())) + "}"
 
         # Per-focus productive cache: switching back to a recently verified productive app/tab
         # with unchanged pixels reuses the verdict at 0% GPU.
@@ -578,18 +583,17 @@ class FocusWatcher:
                     for d, dval in cache_diffs.items()
                 )
                 if still_matches:
-                    cstr = "{" + ", ".join(f"{k}:{v:.1f}" for k, v in sorted(cache_diffs.items())) + "}"
                     self.logger.info(
                         "event=focus_cache_hit app=%r url=%r age=%.0fs diffs=%s activity=%r",
                         raw.frontmost_app,
                         raw.browser_url[:80],
                         now_mono - cached_mono,
-                        cstr,
+                        _format_diffs(cache_diffs),
                         cached_judgment.activity,
                     )
                     self._clear_error()
                     self._last_fingerprints = raw.fingerprints
-                    self._last_focus_key = focus.key
+                    self._last_focus = focus
                     self._last_judgment = cached_judgment
                     self._last_notify_mono = None
                     self._update_state(
@@ -599,14 +603,13 @@ class FocusWatcher:
                     return None
 
         is_confident_productive = (
-            self._last_judgment is not None
-            and self._last_judgment.status == "productive"
-            and self._last_judgment.confidence >= cfg.min_confidence
+            last is not None and not waiting
+            and last.status == "productive" and last.confidence >= cfg.min_confidence
         )
         visual_jump = any(
             dval >= (
                 cfg.diff_threshold
-                if (is_confident_productive and disp_idx == raw.focused_display)
+                if (focus.browser_url and is_confident_productive and disp_idx == raw.focused_display)
                 else cfg.secondary_diff_threshold
             )
             for disp_idx, dval in diffs.items()
@@ -621,7 +624,8 @@ class FocusWatcher:
             else "initial" if no_prior
             else "focus_change" if focus_changed
             else "visual_jump" if visual_jump
-            else "dictation_recheck" if self._last_judgment and self._last_judgment.is_dictating
+            else "dictation_recheck" if last and last.is_dictating
+            else "waiting_recheck" if waiting and steady_due
             else "bottom_change" if previous and raw.fingerprints.bottom_changed(previous, cfg.secondary_diff_threshold)
             else "steady_due" if steady_effective
             else "none"
@@ -635,13 +639,13 @@ class FocusWatcher:
                 len(raw.images),
                 raw.expected_displays,
                 raw.focused_display,
-                diffs_str,
+                _format_diffs(diffs),
                 raw.capture_ms,
             )
             self._clear_error()
             return None
 
-        return focus, raw, trigger_reason, diffs_str, observed_at
+        return focus, raw, trigger_reason, diffs, observed_at
 
     def _run_judgment(
         self,
@@ -649,6 +653,7 @@ class FocusWatcher:
         raw: RawScreenCapture,
         http: httpx.Client,
         gen: int,
+        diffs: dict[int, float],
     ) -> tuple[Judgment | None, float]:
         encoded_images, encode_ms = encode_capture(
             raw,
@@ -659,12 +664,16 @@ class FocusWatcher:
         if not self._generation_is_current(gen):
             return None, encode_ms
 
+        # The first capture or a changed monitor layout has no comparable prior image.
+        previous = self._last_fingerprints
+        comparable = previous is not None and previous.screens.keys() == raw.fingerprints.screens.keys()
         try:
             judgment = judge_snapshot(
                 raw=raw,
                 encoded_images=encoded_images,
                 config=cfg,
                 recent_observations=list(self._recent_observations),
+                display_diffs=diffs if comparable else None,
                 client=http,
             )
         except JudgeError as exc:
@@ -694,8 +703,10 @@ class FocusWatcher:
         emit_mono = time.monotonic()
         self._last_capture_mono = emit_mono
         self._clear_error()
+        with self._lock:
+            previous_distraction = self._last_focus if self._state.verdict == Verdict.DISTRACTED else None
         self._last_fingerprints = raw.fingerprints
-        self._last_focus_key = focus.key
+        self._last_focus = focus
         self._last_judgment = judgment
         self._last_inference_mono = emit_mono
         self._recent_observations.append(judgment.activity)
@@ -718,7 +729,8 @@ class FocusWatcher:
 
         # Transient recording and waiting indicators must still be present on return.
         transient = judgment.waiting_on_active_work or judgment.is_dictating
-        if decision.verdict == Verdict.PRODUCTIVE and not transient:
+        # Without a URL the same window may contain a different tab or conversation.
+        if focus.browser_url and decision.verdict == Verdict.PRODUCTIVE and not transient:
             self._productive_cache[focus.key] = (emit_mono, raw.fingerprints, judgment)
             if len(self._productive_cache) > 12:
                 oldest_key = min(self._productive_cache, key=lambda k: self._productive_cache[k][0])
@@ -728,6 +740,7 @@ class FocusWatcher:
 
         self.logger.info(
             "event=judgment status=%s->%s waiting=%s dictating=%s conf=%.2f app=%r url=%r disp=%d/%d(%d) "
+            "raw_status=%s audio=%s messaging=%s whiteboarding=%s office=%s "
             "model=%s trigger=%s diffs=%s cap=%.0fms enc=%.0fms inf=%.0fms "
             "tok=%d/%d(cached=%d,reas=%d) finish=%s activity=%r",
             judgment.status,
@@ -740,6 +753,11 @@ class FocusWatcher:
             len(raw.images),
             raw.expected_displays,
             raw.focused_display,
+            judgment.raw_status,
+            judgment.audio_context.value,
+            judgment.is_messaging,
+            judgment.is_whiteboarding,
+            judgment.is_office_work,
             cfg.model,
             trigger_reason,
             diffs_str,
@@ -754,28 +772,29 @@ class FocusWatcher:
             judgment.activity,
         )
 
-        should_notify = decision.should_notify
-        if should_notify and not force:
-            now_focus = get_focus_context(include_system_title=False)
-            # A feed and DMs can share a domain. Drop the old nudge after a page change.
-            if now_focus.key != focus.key and now_focus.app not in ("Unknown", "Panopticon"):
+        if not decision.should_notify:
+            self._last_notify_mono = decision.new_last_notify_mono
+            return
+
+        message = decision.notification_message
+        now_focus = get_focus_context()
+        if now_focus.key != focus.key and now_focus.app not in ("Unknown", "Panopticon"):
+            feed = continued_feed(previous_distraction, focus, now_focus)
+            if not feed:
                 self.logger.info(
                     "event=toast_suppressed from=%r to=%r",
-                    focus.key,
-                    now_focus.key,
+                    (focus.app, focus.browser_url), (now_focus.app, now_focus.browser_url),
                 )
-                should_notify = False
+                return
+            # The post has changed since capture. Avoid calling out stale content.
+            self.logger.info("event=feed_continued feed=%s", feed)
+            message = f"Still browsing {feed}? Time to get back to your goal."
 
-        if should_notify:
-            self._last_notify_mono = emit_mono
-            with self._lock:
-                self.history.reminder()
-            self.logger.info(
-                "event=toast_fired app=%r url=%r msg=%r",
-                raw.frontmost_app,
-                raw.browser_url[:80],
-                decision.notification_message,
-            )
-            self._notify_cb(decision.notification_message, "Panopticon", "Focus check", "alert")
-        elif not decision.should_notify:
-            self._last_notify_mono = decision.new_last_notify_mono
+        self._last_notify_mono = emit_mono
+        with self._lock:
+            self.history.reminder()
+        self.logger.info(
+            "event=toast_fired app=%r url=%r msg=%r",
+            raw.frontmost_app, raw.browser_url[:80], message,
+        )
+        self._notify_cb(message, "Panopticon", "Focus check", "alert")

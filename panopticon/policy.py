@@ -1,12 +1,48 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from enum import Enum
+from urllib.parse import urlsplit
 
+from panopticon.capture import FocusContext
 from panopticon.judge import Judgment
 from panopticon.server import RouterState
 
 SNOOZE_MINUTES = 5
+_X_HOSTS = {"x.com", "twitter.com"}
+_REDDIT_HOSTS = {"reddit.com", "old.reddit.com"}
+_X_PUBLIC_PATH = re.compile(r"/(?:home|\w+/status/\d+)")
+_REDDIT_PUBLIC_PATH = re.compile(r"/(?:r/\w+(?:/comments/\w+(?:/[^/]+)?)?)?")
+
+
+def _public_feed(url: str) -> str | None:
+    """Only recognized public listings and posts can carry a reminder across a URL change."""
+    if not url.startswith(("https://", "http://")):
+        return None
+    page = urlsplit(url)
+    host = (page.hostname or "").removeprefix("www.")
+    path = page.path.rstrip("/") or "/"
+    if host in _X_HOSTS and _X_PUBLIC_PATH.fullmatch(path):
+        return "X"
+    if host in _REDDIT_HOSTS and _REDDIT_PUBLIC_PATH.fullmatch(path):
+        return "Reddit"
+    return None
+
+
+def continued_feed(previous: FocusContext | None, captured: FocusContext, current: FocusContext) -> str | None:
+    # Two distracted checks must agree on the feed, and the destination must
+    # still be public in that window. A switch to DMs always drops the nudge.
+    if previous is None:
+        return None
+    if not (previous.app == captured.app == current.app):
+        return None
+    if not (previous.window_id == captured.window_id == current.window_id):
+        return None
+    feed = _public_feed(captured.browser_url)
+    if feed and feed == _public_feed(previous.browser_url) == _public_feed(current.browser_url):
+        return feed
+    return None
 
 
 class UserMode(str, Enum):
@@ -66,10 +102,10 @@ def decide_notification(
     force: bool = False,
 ) -> NotificationDecision:
     """Pure policy separating model judgment from cooldown & notification decisions."""
-    # Hard override: never nag while the user is visibly waiting on an active agent/build.
+    # A possible wait stays silent, but only a confident one earns focus credit.
     if judgment.waiting_on_active_work:
         return NotificationDecision(
-            verdict=Verdict.PRODUCTIVE,
+            verdict=Verdict.PRODUCTIVE if judgment.confidence >= min_confidence else Verdict.UNCERTAIN,
             should_notify=False,
             notification_message="",
             new_last_notify_mono=last_notify_mono,

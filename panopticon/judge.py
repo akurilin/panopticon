@@ -43,7 +43,7 @@ Rules:
 - For other activities, count work covered by either the baseline or the additional goal as productive.
 - Use past observations only to understand context. Never infer that a past distraction is still happening. If the current screens show a return to work, mark it productive.
 - Return "distracted" only when a current screenshot shows a specific off-task activity. Name that visible activity in "activity" and base the notification on the same evidence.
-- Pay primary attention to the focused display and frontmost application. Outside conversations, whiteboarding and office work, also notice clearly active distractions on secondary displays (such as a public feed, news site, or unrelated video).
+- Pay primary attention to the focused display and frontmost application. Outside protected activities, notice clearly active distractions on secondary displays. A parked feed or news tab on another screen is not enough. A screen change alone does not prove engagement.
 - Waiting on active work is allowed: set "waiting_on_active_work" to true if ANY display visibly shows an AI agent, LLM chat, build, download, or test suite actively running, thinking, streaming, or in-progress (e.g. a spinner, "Thinking", "Working", "Running", active Stop/Cancel button, or progress indicator). Whenever "waiting_on_active_work" is true, "status" MUST NOT be "distracted" — browsing unrelated content while waiting is allowed. Only set "waiting_on_active_work" to false and "status" to "distracted" when the agent/task is finished/idle (or none is running) and the user is browsing unrelated content.
 - Technical diagnostics, system/power monitoring, benchmarking, and troubleshooting may support the user's goal; when relevance is unclear, return "uncertain".
 - If it is genuinely unclear whether the activity fits either the baseline or the additional goal, return "uncertain".
@@ -132,6 +132,11 @@ class Judgment:
     notification: str
     waiting_on_active_work: bool = False
     is_dictating: bool = False
+    raw_status: str = ""
+    audio_context: AudioContext = AudioContext.NONE
+    is_messaging: bool = False
+    is_whiteboarding: bool = False
+    is_office_work: bool = False
     infer_ms: float = 0.0
     prompt_tokens: int = 0
     completion_tokens: int = 0
@@ -207,8 +212,9 @@ def _validate_judgment_dict(parsed: dict, fallback_app: str) -> Judgment:
     if not isinstance(raw_notify, str):
         raise JudgeError(f"Invalid notification field: {raw_notify!r}")
 
-    # Music alone earns no focus credit and cannot turn visible work into a distraction.
-    if is_dictating or is_messaging or is_whiteboarding or is_office_work or audio == AudioContext.WITH_WORK:
+    # Audio alone is neutral. Mixed audio never changes the independent verdict.
+    raw_status = status
+    if is_dictating or is_messaging or is_whiteboarding or is_office_work:
         status = "productive"
     elif audio == AudioContext.AUDIO_ONLY and not raw_waiting:
         status = "uncertain"
@@ -230,6 +236,11 @@ def _validate_judgment_dict(parsed: dict, fallback_app: str) -> Judgment:
         notification=notification,
         waiting_on_active_work=raw_waiting and not is_dictating,
         is_dictating=is_dictating,
+        raw_status=raw_status,
+        audio_context=audio,
+        is_messaging=is_messaging,
+        is_whiteboarding=is_whiteboarding,
+        is_office_work=is_office_work,
     )
 
 
@@ -241,6 +252,7 @@ def judge_snapshot(
     client: httpx.Client | None = None,
     *,
     autoload: bool = True,
+    display_diffs: dict[int, float] | None = None,
 ) -> Judgment:
     """Send encoded screenshot(s) + goal to local llama-server and strictly validate the JSON result."""
     history_block = (
@@ -252,6 +264,9 @@ def judge_snapshot(
     display_labels = []
     for disp_idx, _ in encoded_images:
         role = "focused display" if disp_idx == raw.focused_display else "secondary display"
+        if display_diffs and disp_idx in display_diffs:
+            changed = display_diffs[disp_idx] >= config.secondary_diff_threshold
+            role += ", changed since previous check" if changed else ", mostly unchanged since previous check"
         display_labels.append(f"Image {len(display_labels) + 1}: Display {disp_idx} ({role})")
 
     partial_note = (

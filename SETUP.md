@@ -84,13 +84,15 @@ uv run panopticon --once
 uv run panopticon --once --notify
 ```
 
+The one-shot command uses the same confidence and waiting rules as the menu bar. Its JSON includes the original model verdict in `raw_status` and the final verdict in `status`. The watcher also logs the model verdict and category flags in `logs/panopticon.log`.
+
 ## Configuration (`config.json`)
 
 - `context` adds your saved goal to the built-in baseline. Coding, email, office work, learning, and research still count as productive when you set a narrower goal.
 - `server_url` / `model`: Loopback-only `llama-server` URL and model ID selected during setup. Background checks automatically defer if a different model is currently loaded on the router.
 - `fast_poll_seconds` / `interval_seconds` control how often Panopticon checks the active app or tab (3 seconds) and screen changes (30 seconds). An app switch normally gets one poll to settle. A scheduled screen check still runs when due.
-- `diff_threshold` / `secondary_diff_threshold` set the visual change thresholds (`10.0` for focused productive screens and `5.0` for secondary or distracted screens). The lower threshold also applies to the bottom center of each display so a small recording widget can trigger a check.
-- `steady_productive_seconds` / `steady_distracted_seconds`: Fallback re-check intervals (`120s` productive / `60s` distracted; skipped on completely static productive screens).
+- `diff_threshold` defaults to `10.0` for a focused, productive browser tab with a known URL. All other screens use `secondary_diff_threshold` (default `5.0`), including apps without a URL and screens showing work in progress. The lower threshold also applies to the bottom center of each display so a small recording widget can trigger a check.
+- `steady_productive_seconds` and `steady_distracted_seconds` set the fallback intervals (120 and 60 seconds). Completely static productive screens skip the fallback. While monitoring is active, waiting for an agent or build uses the distraction interval even if the screen stays still.
 - `idle_threshold_seconds` pauses checks after 60 seconds without keyboard or mouse input by default. Panopticon keeps checking during visible dictation and when a video player prevents display sleep. Once it detects dictation, it rechecks on the normal screen capture schedule even if the screen stays still.
 - `notify_cooldown_seconds`: Cooldown between repeated nudges while staying distracted (default `60`; resets immediately once back on task).
 - `image_max_width` / `secondary_image_max_width`: Resolution caps for the focused display (`1280`) vs. secondary display (`768`).

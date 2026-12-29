@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from contextlib import ExitStack
 
 from panopticon.backend import local_router
@@ -10,6 +11,7 @@ from panopticon.capture import capture_raw_screens, encode_capture
 from panopticon.config import Config
 from panopticon.judge import JudgeError, judge_snapshot
 from panopticon.notify import send_cli_notification
+from panopticon.policy import decide_notification
 from panopticon.server import RouterClient, RouterState
 
 
@@ -50,6 +52,10 @@ def _run_once(config: Config, notify: bool) -> int:
         print(f"Judgment failed: {exc}", file=sys.stderr)
         return 1
 
+    # One-shot checks share the watcher's overrides and confidence threshold.
+    decision = decide_notification(
+        judgment, config.min_confidence, config.notify_cooldown_seconds, None, time.monotonic()
+    )
     print(
         json.dumps(
             {
@@ -60,10 +66,12 @@ def _run_once(config: Config, notify: bool) -> int:
                 "focused_display": raw.focused_display,
                 "is_dictating": judgment.is_dictating,
                 "waiting_on_active_work": judgment.waiting_on_active_work,
-                "status": judgment.status,
+                "raw_status": judgment.raw_status,
+                "audio_context": judgment.audio_context.value,
+                "status": decision.verdict.value,
                 "confidence": judgment.confidence,
                 "activity": judgment.activity,
-                "notification": judgment.notification,
+                "notification": decision.notification_message,
                 "timings_ms": {
                     "capture": round(raw.capture_ms),
                     "encode": round(encode_ms),
@@ -78,9 +86,9 @@ def _run_once(config: Config, notify: bool) -> int:
             indent=2,
         )
     )
-    if notify and judgment.status == "distracted" and judgment.confidence >= config.min_confidence:
+    if notify and decision.should_notify:
         send_cli_notification(
-            message=judgment.notification,
+            message=decision.notification_message,
             title="Panopticon",
             subtitle="Focus check",
             sound=config.notification_sound or None,
