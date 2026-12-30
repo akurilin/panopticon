@@ -20,7 +20,7 @@ Click the eye in the menu bar and choose **Set Current Context / Goal…**. Try 
 
 Panopticon looks at what you're doing across all displays, with extra attention to the frontmost window. When the evidence is unclear, it stays quiet.
 
-- **Work** includes coding, office tasks, learning, research, and whiteboarding. Dictation counts too. Panopticon can spot the recording widget even with microphone checks off.
+- **Work** includes coding, office tasks, learning, research, and whiteboarding. Dictation counts as work by default, even before the words appear on screen.
 - **Social** counts as productive time. It covers email, group chats, and direct messages.
 - **Audio apps** are neutral. If you play music while coding or scrolling, Panopticon judges the coding or scrolling.
 - **Public feeds and unrelated news** can trigger a reminder. Opening a Reddit thread to solve that compiler error is fine.
@@ -32,7 +32,7 @@ Choose **Snooze 5 Minutes** for a short break. **Stop Watching** pauses checks u
 Open **Orwell Mode** from the eye menu. Both inputs are **off by default**. Enable either or both and choose your devices there.
 
 - **Watch Camera** takes one snapshot per check. Doomscrolling while a build runs? You can still get a nudge. Looking down alone doesn't count.
-- **Listen to Microphone · 30s** keeps the last 30 seconds of audio in memory while watching. Apple Speech transcribes it on your Mac. The local model considers the transcript alongside your goal, screens, and any camera snapshot. A long detour into last night's game could earn a reminder.
+- **Listen to Microphone · 30s** transcribes the last 30 seconds on your Mac. Panopticon checks the speech against your goal, screens, and any camera snapshot. Dictating a test case about Disney World counts as work. Planning a personal vacation in the middle of debugging could earn a nudge.
 
 **Mic** appears in the menu bar while listening. Nearby voices can be picked up, so let others know. Stop, snooze, lock your Mac, or sleep the displays to pause both inputs and clear the audio buffer. Panopticon doesn't save audio, transcripts, or camera snapshots.
 

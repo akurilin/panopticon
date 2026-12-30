@@ -69,7 +69,9 @@ With **Listen to Microphone · 30s** enabled, **Mic** appears in the menu bar. P
 
 The local model receives the transcript alongside your current screenshots and optional camera frame. Panopticon keeps audio and transcripts out of files, history and reminders. Logs can include the input name, whether speech was detected and a generic verdict. Shared servers manage their own logging. Nearby speech and media can be picked up. Let others know before enabling the microphone. The app does not identify speakers.
 
-A speech reminder requires at least 10 seconds of recognized speech in the window and a confident judgment of sustained, unrelated conversation. The model is instructed to ignore background audio and brief asides. Visible dictation and waiting for active work suppress speech reminders. Switching microphones, turning listening off, stopping, snoozing, locking, sleeping or quitting clears the buffer.
+A speech reminder requires at least 10 seconds of recognized speech and a confident judgment that the user has gone off topic. Waiting for active work suppresses speech reminders. Switching microphones, turning listening off, stopping, snoozing, locking, sleeping or quitting clears the buffer.
+
+Dictation through Aqua Voice, Wispr Flow, and similar tools counts as work by default. With microphone checks enabled, sustained personal dictation unrelated to your goal or work can trigger a reminder. The model considers the whole request, including examples and corrections, even if the recording widget has disappeared. Brief asides, background voices, and ambiguous topics should stay quiet.
 
 The oldest archives are removed as needed to keep their combined size within 1 GB. Logs rotate at 5 MiB with five backups. There is no startup purge. macOS can remove temporary files independently. Analytics and settings remain persistent.
 
