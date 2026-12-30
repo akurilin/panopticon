@@ -8,6 +8,7 @@ import objc
 from PyObjCTools import AppHelper
 import rumps
 
+from panopticon import speech
 from panopticon.analytics import AnalyticsWindow
 from panopticon.camera import PERMISSION_HINT, camera_devices, request_access
 from panopticon.config import Config
@@ -18,7 +19,8 @@ from panopticon.policy import SNOOZE_MINUTES, UserMode, derive_presentation
 from panopticon.toast import ASSETS_DIR, ToastManager
 from panopticon.watcher import FocusWatcher
 
-_ORWELL_TITLE = "Orwell Mode (Camera)"
+_CAMERA_TITLE = "Watch Camera"
+_MIC_TITLE = f"Listen to Microphone · {speech.WINDOW_SECONDS}s"
 
 
 def _icon_path(variant: str) -> str | None:
@@ -30,6 +32,44 @@ def _icon_path(variant: str) -> str | None:
 def _truncate(text: str, limit: int = 58) -> str:
     clean = " ".join(text.split())
     return clean if len(clean) <= limit else clean[: limit - 1] + "…"
+
+
+class _InputMenu:
+    """Keep a checkmark on the selected device across reconnects."""
+
+    def __init__(self, label, select):
+        self.label = label
+        self.select = select
+        self.menu = rumps.MenuItem(label)
+        self.automatic = rumps.MenuItem("Automatic", callback=lambda _: self.choose(None))
+        self.missing = rumps.MenuItem(f"Selected {label.lower()} disconnected")
+        self.missing.state = True
+        self.menu.update([self.automatic, self.missing])
+        self.rows: dict[str, rumps.MenuItem] = {}
+        self.selected = None
+
+    def choose(self, uid):
+        if uid != self.selected:
+            self.select(uid)
+
+    def refresh(self, selected, devices, automatic=None):
+        self.selected = selected
+        names = {uid: str(device.localizedName()) for uid, device in devices.items()}
+        automatic = automatic or next(iter(names.values()), "No device connected")
+        self.automatic.title = f"Automatic · {automatic}"
+        self.automatic.state = selected is None
+        self.missing.hidden = selected is None or selected in names
+        current = automatic if selected is None else names.get(selected, "Disconnected")
+        self.menu.title = f"{self.label}: {current}"
+        for uid, name in names.items():
+            if uid not in self.rows:
+                item = rumps.MenuItem(name, callback=lambda _, key=uid: self.choose(key))
+                self.rows[uid] = item
+                self.menu[uid] = item
+            self.rows[uid].title = name
+        for uid, item in self.rows.items():
+            item.hidden = uid not in names
+            item.state = uid == selected
 
 
 class _MenuBarApplication(AppKit.NSApplication):
@@ -103,13 +143,14 @@ class PanopticonApp(rumps.App):
         self.stop_item = rumps.MenuItem("Stop Watching", callback=self._stop_watching)
         self.snooze_item = rumps.MenuItem(f"Snooze {SNOOZE_MINUTES} Minutes", callback=self._snooze)
         self.check_now_item = rumps.MenuItem("Check Now", callback=self._check_now)
-        self.orwell_item = rumps.MenuItem(_ORWELL_TITLE, callback=self._toggle_orwell)
-        self.camera_menu = rumps.MenuItem("Camera")
-        self.automatic_camera = rumps.MenuItem("Automatic", callback=lambda _: self._select_camera(None))
-        self.missing_camera = rumps.MenuItem("Selected camera disconnected")
-        self.missing_camera.state = True
-        self.camera_menu.update([self.automatic_camera, self.missing_camera])
-        self.camera_rows: dict[str, rumps.MenuItem] = {}
+        self.orwell_menu = rumps.MenuItem("Orwell Mode")
+        self.orwell_item = rumps.MenuItem(_CAMERA_TITLE, callback=self._toggle_orwell)
+        self.mic_item = rumps.MenuItem(_MIC_TITLE, callback=self._toggle_microphone)
+        self.cameras = _InputMenu("Camera", self.watcher.select_camera)
+        self.microphones = _InputMenu("Microphone", self.watcher.select_microphone)
+        self.orwell_menu.update([
+            self.orwell_item, self.mic_item, None, self.cameras.menu, self.microphones.menu,
+        ])
         self.set_context_item = rumps.MenuItem(
             "Set Current Context / Goal…", callback=self._edit_context
         )
@@ -126,8 +167,7 @@ class PanopticonApp(rumps.App):
             None,
             rumps.MenuItem("View Analytics…", callback=self._open_analytics),
             self.set_context_item,
-            self.orwell_item,
-            self.camera_menu,
+            self.orwell_menu,
             self.check_now_item,
             self.start_item,
             self.stop_item,
@@ -152,6 +192,8 @@ class PanopticonApp(rumps.App):
             message = f"Checking your screens every {self.config.interval_seconds}s."
             if snap.orwell_mode:
                 message += " Orwell Mode uses camera snapshots to spot phone use."
+            if snap.microphone_enabled:
+                message += " Microphone transcription is enabled."
             self._dispatch_toast(
                 message,
                 "Panopticon",
@@ -198,10 +240,11 @@ class PanopticonApp(rumps.App):
             icon = _icon_path(variant)
             if icon:
                 self.icon = icon
-                self.title = None
-            else:
-                self.title = "👁"
             self._current_variant = variant
+
+        title = "Mic" if snap.listening_device else (None if self.icon else "👁")
+        if self.title != title:
+            self.title = title
 
         self.status_item.title = f"Status: {_truncate(status_line, 56)}"
         self.context_preview_item.title = f"Goal: {_truncate(self.watcher.current_context(), 48)}"
@@ -217,37 +260,32 @@ class PanopticonApp(rumps.App):
         self.start_item.title = "Resume Watching" if snap.mode == UserMode.SNOOZED else "Start Watching"
         self.stop_item.hidden = snap.mode == UserMode.STOPPED
         self.snooze_item.hidden = snap.mode != UserMode.RUNNING
+        self.orwell_menu.state = snap.orwell_mode or snap.microphone_enabled
         self.orwell_item.state = snap.orwell_mode
-        self.orwell_item.title = (
-            "Orwell Mode (Camera unavailable)" if snap.camera_unavailable else _ORWELL_TITLE
+        self.orwell_item.title = "Camera unavailable" if snap.camera_unavailable else _CAMERA_TITLE
+        self.mic_item.state = snap.microphone_enabled
+        self.mic_item.title = "Microphone or speech unavailable" if snap.microphone_issue else _MIC_TITLE
+        self.cameras.refresh(snap.camera_id, camera_devices())
+        self.microphones.refresh(
+            snap.microphone_id, speech.microphones(),
+            snap.listening_device if snap.listening_device and not snap.microphone_id else "System Default",
         )
-        self._refresh_cameras(snap.camera_id)
 
-    def _refresh_cameras(self, selected: str | None) -> None:
-        # Reading discovery metadata never starts a camera session. Keep menu
-        # items keyed by device ID so a reconnect retains the checkmark.
-        devices = camera_devices()
-        names = {uid: str(device.localizedName()) for uid, device in devices.items()}
-        automatic = next(iter(names.values()), "No camera connected")
-        self.automatic_camera.title = f"Automatic · {automatic}"
-        self.automatic_camera.state = selected is None
-        self.missing_camera.hidden = selected is None or selected in names
-        current = automatic if selected is None else names.get(selected, "Disconnected")
-        self.camera_menu.title = f"Camera: {current}"
-        for uid, name in names.items():
-            if uid not in self.camera_rows:
-                item = rumps.MenuItem(name, callback=lambda _, key=uid: self._select_camera(key))
-                self.camera_rows[uid] = item
-                self.camera_menu[uid] = item
-            self.camera_rows[uid].title = name
-        for uid, item in self.camera_rows.items():
-            item.hidden = uid not in names
-            item.state = uid == selected
-
-    def _select_camera(self, camera_id: str | None) -> None:
-        if self.watcher.snapshot().camera_id != camera_id:
-            self.watcher.select_camera(camera_id)
+    def _toggle_microphone(self, _sender) -> None:
+        if self.watcher.snapshot().microphone_enabled:
+            self.watcher.set_microphone_enabled(False)
             self._refresh_ui(None)
+            return
+        self.mic_item.set_callback(None)
+        speech.request_access(self._microphone_permission)
+
+    def _microphone_permission(self, error: str) -> None:
+        self.mic_item.set_callback(self._toggle_microphone)
+        if error:
+            self._dispatch_toast(error, subtitle="Microphone is off", style="info")
+        else:
+            self.watcher.set_microphone_enabled(True)
+        self._refresh_ui(None)
 
     def _toggle_orwell(self, _sender) -> None:
         if self.watcher.snapshot().orwell_mode:
@@ -263,7 +301,7 @@ class PanopticonApp(rumps.App):
         if granted:
             self.watcher.set_orwell_mode(True)
         else:
-            self._dispatch_toast(PERMISSION_HINT, subtitle="Orwell Mode is off", style="info")
+            self._dispatch_toast(PERMISSION_HINT, subtitle="Camera is off", style="info")
         self._refresh_ui(None)
 
     def _edit_context(self, _sender) -> None:
@@ -272,8 +310,8 @@ class PanopticonApp(rumps.App):
             message=(
                 "What are you working on? Coding, office work, learning and research "
                 "already count as productive.\n\n"
-                "Doomscrolling on your phone while a build runs? With Orwell Mode on, "
-                "Panopticon can use your camera to spot phone use and give you a nudge."
+                "Doomscrolling on your phone or caught up in a side conversation? "
+                "Orwell Mode offers optional camera and microphone checks."
             ),
             title="Panopticon — Current Context / Goal",
             default_text=self.watcher.current_context(),

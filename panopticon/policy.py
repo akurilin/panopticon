@@ -66,6 +66,10 @@ class WatcherState:
     orwell_mode: bool = False
     camera_id: str | None = None
     camera_unavailable: bool = False
+    microphone_enabled: bool = False
+    microphone_id: str | None = None
+    listening_device: str = ""
+    microphone_issue: bool = False
     snooze_remaining_min: int = 0
     router_state: RouterState = RouterState.IDLE_READY
     router_detail: str = "Checking local router..."

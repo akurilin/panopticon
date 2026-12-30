@@ -281,6 +281,14 @@ def build_app_bundle() -> None:
         "LSUIElement": True,
         "NSHighResolutionCapable": True,
         "NSScreenCaptureUsageDescription": "Panopticon captures screenshots locally to keep you focused.",
+        "NSMicrophoneUsageDescription": (
+            "Orwell Mode listens while watching and keeps the latest 30 seconds in memory "
+            "to check for off-topic conversation. Panopticon does not save recordings."
+        ),
+        "NSSpeechRecognitionUsageDescription": (
+            "Panopticon transcribes recent speech on this Mac for local focus checks. "
+            "It does not save transcripts."
+        ),
         "NSCameraUsageDescription": (
             "Orwell Mode takes a camera snapshot during focus checks to detect phone use. "
             "Panopticon analyzes it locally and does not save the camera image."

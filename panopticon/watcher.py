@@ -35,6 +35,7 @@ from panopticon.history import History
 from panopticon.judge import JudgeError, Judgment, judge_snapshot
 from panopticon.policy import SNOOZE_MINUTES, UserMode, Verdict, WatcherState, continued_feed, decide_notification
 from panopticon.server import RouterClient, RouterState
+from panopticon.speech import Microphone, Transcript
 
 NotifyCallback = Callable[[str, str, str, str], None]  # (message, title, subtitle, style)
 
@@ -94,6 +95,8 @@ class FocusWatcher:
         self._needs_eval_reset: bool = False
         self._screen_locked: bool = False
         self._displays_asleep: bool = False
+        self._microphone: Microphone | None = None
+        self._mic_retry_at = 0.0
 
         self._stop_event = threading.Event()
         self._wake_event = threading.Event()
@@ -132,6 +135,7 @@ class FocusWatcher:
     def stop(self) -> None:
         with self._lock:
             self._generation += 1
+            self._stop_microphone_locked()
             self.history.close()
         self._stop_event.set()
         self._wake_event.set()
@@ -140,6 +144,8 @@ class FocusWatcher:
         # Restore before the worker can capture a screen. Only user controls persist.
         orwell_mode = False
         camera_id = None
+        microphone_enabled = False
+        microphone_id = None
         try:
             saved = json.loads(self._state_path.read_text(encoding="utf-8"))
             mode = UserMode(saved["mode"])
@@ -148,10 +154,12 @@ class FocusWatcher:
                 if not math.isfinite(until):
                     raise ValueError("Invalid snooze deadline")
                 self._snooze_until = until
-            if "camera_id" in saved:
-                if not isinstance(saved["camera_id"], str) or not saved["camera_id"]:
-                    raise ValueError("Invalid saved camera")
-                camera_id = saved["camera_id"]
+            for key in ("camera_id", "microphone_id"):
+                if key in saved and (not isinstance(saved[key], str) or not saved[key]):
+                    raise ValueError(f"Invalid saved {key}")
+            camera_id = saved.get("camera_id")
+            microphone_id = saved.get("microphone_id")
+            microphone_enabled = saved.get("microphone_enabled") is True
             orwell_mode = saved.get("orwell_mode") is True
         except FileNotFoundError:
             return
@@ -160,7 +168,10 @@ class FocusWatcher:
             self.logger.warning("event=mode_restore_failed err=%s", exc)
             mode = UserMode.STOPPED
         with self._lock:
-            self._state = replace(self._state, mode=mode, orwell_mode=orwell_mode, camera_id=camera_id)
+            self._state = replace(
+                self._state, mode=mode, orwell_mode=orwell_mode, camera_id=camera_id,
+                microphone_enabled=microphone_enabled, microphone_id=microphone_id,
+            )
             self._refresh_snooze_locked()
         self.logger.info("event=mode_restored mode=%s", self._state.mode.value)
 
@@ -177,18 +188,17 @@ class FocusWatcher:
         self.logger.info("event=mode_change mode=%s", mode.value)
 
     def _save_mode_locked(self) -> bool:
-        mode = self._state.mode
+        state = self._state
+        saved: dict[str, str | bool | float] = {"mode": state.mode.value}
+        for key in ("orwell_mode", "camera_id", "microphone_enabled", "microphone_id"):
+            if value := getattr(state, key):
+                saved[key] = value
+        if state.mode == UserMode.SNOOZED:
+            saved["snooze_until"] = self._snooze_until
         try:
-            if mode == UserMode.RUNNING and not self._state.orwell_mode and not self._state.camera_id:
+            if saved == {"mode": UserMode.RUNNING.value}:
                 self._state_path.unlink(missing_ok=True)
             else:
-                saved: dict[str, str | float | bool] = {"mode": mode.value}
-                if self._state.orwell_mode:
-                    saved["orwell_mode"] = True
-                if self._state.camera_id:
-                    saved["camera_id"] = self._state.camera_id
-                if mode == UserMode.SNOOZED:
-                    saved["snooze_until"] = self._snooze_until
                 save_json(self._state_path, saved)
             return True
         except OSError as exc:
@@ -196,28 +206,37 @@ class FocusWatcher:
             return False
 
     def set_orwell_mode(self, enabled: bool) -> None:
-        self._update_camera(orwell_mode=enabled)
+        self._update_inputs(orwell_mode=enabled, camera_unavailable=False)
         self.logger.info("event=orwell_mode enabled=%s", enabled)
 
     def select_camera(self, camera_id: str | None) -> None:
-        self._update_camera(camera_id=camera_id)
+        self._update_inputs(camera_id=camera_id, camera_unavailable=False)
 
-    def _update_camera(self, **changes) -> None:
+    def set_microphone_enabled(self, enabled: bool) -> None:
+        self._update_inputs(microphone_enabled=enabled, microphone_issue=False)
+
+    def select_microphone(self, device_id: str | None) -> None:
+        self._update_inputs(microphone_id=device_id, microphone_issue=False)
+
+    def _update_inputs(self, **changes) -> None:
         with self._lock:
-            # Invalidate old frames on a switch. Picking a camera while Orwell
-            # Mode is off should leave the current screen check alone.
-            active = self._state.orwell_mode or changes.get("orwell_mode", False)
+            # A preference for an inactive input doesn't invalidate screen checks.
+            if "microphone_id" in changes or "microphone_enabled" in changes:
+                self._mic_retry_at = 0.0
+                active = self._state.microphone_enabled or changes.get("microphone_enabled", False)
+            else:
+                active = self._state.orwell_mode or changes.get("orwell_mode", False)
             if active:
                 self._generation += 1
                 self._needs_eval_reset = True
                 changes.update(verdict=Verdict.NONE, activity=_WAITING_FOR_CHECK)
-            self._set_state_locked(camera_unavailable=False, **changes)
+            self._set_state_locked(**changes)
             saved = self._save_mode_locked()
         if active:
             self._wake_event.set()
         if not saved:
             self._notify_cb(
-                "Couldn’t save the camera setting. Check Orwell Mode after restarting.",
+                "Couldn’t save the input setting. Check Orwell Mode after restarting.",
                 "Panopticon", "Orwell Mode", "info",
             )
 
@@ -348,10 +367,22 @@ class FocusWatcher:
     def _set_state_locked(self, *, observed_at: float | None = None, **changes) -> None:
         # Publish menu and history together. A gap ends the previous verdict.
         state = replace(self._state, **changes)
+        # Release the input immediately, even when the worker is waiting on Qwen.
+        if self._microphone and (
+            not state.microphone_enabled or state.mode != UserMode.RUNNING
+            or state.screen_inactive or state.microphone_id != self._state.microphone_id
+        ):
+            self._stop_microphone_locked()
+            state = replace(state, listening_device="")
         if state.monitoring_unavailable and state.verdict != Verdict.NONE:
             state = replace(state, verdict=Verdict.NONE, activity=_WAITING_FOR_CHECK)
         self._state = state
         self.history.record(state, observed_at=observed_at)
+
+    def _stop_microphone_locked(self) -> None:
+        if self._microphone:
+            self._microphone.stop()
+            self._microphone = None
 
     # --- Worker-only helpers ---
 
@@ -489,7 +520,8 @@ class FocusWatcher:
 
             self._refresh_snooze_locked()
             mode = self._state.mode
-            orwell = self._state.orwell_mode and mode == UserMode.RUNNING
+            use_camera = self._state.orwell_mode and mode == UserMode.RUNNING
+            use_mic = self._state.microphone_enabled and mode == UserMode.RUNNING
             camera_id = self._state.camera_id
             force = self._force_check
             gen = self._generation
@@ -511,10 +543,12 @@ class FocusWatcher:
         if already_inactive:
             self._update_state(screen_inactive=False, screen_inactive_reason="")
 
+        microphone = self._ensure_microphone(gen) if use_mic else None
+        orwell = use_camera or microphone is not None
         if not force and now_mono < self._error_backoff_until_mono:
             return
 
-        # 1. Phone scrolling can leave both input devices and every display idle.
+        # 1. Phone use and conversations can leave every display idle.
         # Keep checking on the slower screen schedule while the user is idle.
         visual_poll_due = now_mono - self._last_capture_mono >= cfg.interval_seconds
         last = self._last_judgment
@@ -523,7 +557,7 @@ class FocusWatcher:
         if not force:
             is_idle, idle_s = self._is_idle_without_video(cfg, now_mono)
         if is_idle and not was_dictating:
-            if not (orwell and last and last.is_using_phone):
+            if not (orwell and last and (last.is_using_phone or last.off_topic_conversation)):
                 self._enter_idle(idle_s)
             if not orwell or not visual_poll_due:
                 return
@@ -537,17 +571,24 @@ class FocusWatcher:
         focus, raw, trigger_reason, diffs, observed_at = due
 
         # 3. Run local VLM inference
-        camera_image = self._camera_snapshot(gen, camera_id) if orwell else None
-        if is_idle and not camera_image and not was_dictating:
+        camera_image = self._camera_snapshot(gen, camera_id) if use_camera else None
+        transcript = None
+        if microphone and self._generation_is_current(gen):
+            try:
+                transcript = microphone.transcribe()
+                self.logger.info("event=speech_check speech_detected=%s", bool(transcript))
+            except Exception as exc:
+                self._microphone_failed(gen, exc)
+        if is_idle and not camera_image and not transcript and not was_dictating:
             self._last_judgment = None
             self._enter_idle(idle_s)
             return
-        judgment, encode_ms = self._run_judgment(cfg, raw, http, gen, diffs, camera_image)
+        judgment, encode_ms = self._run_judgment(cfg, raw, http, gen, diffs, camera_image, transcript)
         if judgment is None:
             return
         if is_idle:
             # A parked app alone cannot establish activity while the user is away.
-            if not (judgment.is_dictating or judgment.is_using_phone):
+            if not (judgment.is_dictating or judgment.is_using_phone or judgment.off_topic_conversation):
                 self._last_judgment = None
                 self._enter_idle(idle_s)
                 return
@@ -709,6 +750,36 @@ class FocusWatcher:
 
         return focus, raw, trigger_reason, diffs, observed_at
 
+    def _ensure_microphone(self, gen: int) -> Microphone | None:
+        # Start on the worker before it begins polling for the next check.
+        try:
+            with self._lock:
+                if gen != self._generation or time.monotonic() < self._mic_retry_at:
+                    return None
+                if self._microphone is None:
+                    self._microphone = Microphone(self._state.microphone_id)
+                    self._microphone.start()
+                    self._set_state_locked(listening_device=self._microphone.device_name, microphone_issue=False)
+                elif not self._microphone.running:
+                    raise RuntimeError("Microphone stopped.")
+                return self._microphone
+        except Exception as exc:
+            self._microphone_failed(gen, exc)
+            return None
+
+    def _microphone_failed(self, gen: int, error: Exception) -> None:
+        with self._lock:
+            if gen != self._generation:
+                return
+            first_failure = not self._state.microphone_issue
+            self._stop_microphone_locked()
+            self._mic_retry_at = time.monotonic() + _ERROR_BACKOFF_SECONDS
+            self._set_state_locked(listening_device="", microphone_issue=True)
+        self.logger.warning("event=microphone_unavailable error=%s", type(error).__name__)
+        if first_failure:
+            message = str(error) if isinstance(error, PermissionError) else "Check your microphone and on-device speech availability."
+            self._notify_cb(message, "Panopticon", "Speech checks paused", "info")
+
     def _camera_snapshot(self, gen: int, camera_id: str | None) -> str | None:
         # A disconnected or blocked camera must not stop normal screen checks.
         try:
@@ -738,6 +809,7 @@ class FocusWatcher:
         gen: int,
         diffs: dict[int, float],
         camera_image: str | None,
+        transcript: Transcript | None,
     ) -> tuple[Judgment | None, float]:
         encoded_images, encode_ms = encode_capture(
             raw,
@@ -760,6 +832,7 @@ class FocusWatcher:
                 display_diffs=diffs if comparable else None,
                 client=http,
                 camera_image=camera_image,
+                transcript=transcript,
             )
         except JudgeError as exc:
             self.logger.error("event=judge_error model=%r err=%s", cfg.model, exc)
@@ -786,7 +859,10 @@ class FocusWatcher:
         observed_at: float,
     ) -> None:
         emit_mono = time.monotonic()
-        self._last_capture_mono = emit_mono
+        # With a rolling microphone buffer, measure the interval from capture.
+        # Adding inference time to every interval would leave gaps in the audio.
+        if not self._microphone:
+            self._last_capture_mono = emit_mono
         self._clear_error()
         with self._lock:
             previous_distraction = self._last_focus if self._state.verdict == Verdict.DISTRACTED else None
@@ -794,7 +870,7 @@ class FocusWatcher:
         self._last_focus = focus
         self._last_judgment = judgment
         self._last_inference_mono = emit_mono
-        if not judgment.is_using_phone:
+        if not (judgment.is_using_phone or judgment.off_topic_conversation):
             self._recent_observations.append(judgment.activity)
 
         decision = decide_notification(
@@ -865,8 +941,10 @@ class FocusWatcher:
         message = decision.notification_message
         now_focus = get_focus_context()
         if now_focus.key != focus.key and now_focus.app not in ("Unknown", "Panopticon"):
-            # A camera reminder is unrelated to any feed visible behind it.
-            feed = None if judgment.is_using_phone else continued_feed(previous_distraction, focus, now_focus)
+            # Camera and speech reminders are unrelated to the visible feed.
+            feed = None if judgment.is_using_phone or judgment.off_topic_conversation else continued_feed(
+                previous_distraction, focus, now_focus
+            )
             if not feed:
                 self.logger.info(
                     "event=toast_suppressed from=%r to=%r",

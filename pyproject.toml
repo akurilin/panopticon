@@ -11,6 +11,7 @@ dependencies = [
     "pyobjc-framework-coremedia>=11.0",
     "pyobjc-framework-libdispatch>=11.0",
     "pyobjc-framework-quartz>=11.0",
+    "pyobjc-framework-speech>=11.0",
     "rumps>=0.4.0",
 ]
 

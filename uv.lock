@@ -82,6 +82,7 @@ dependencies = [
     { name = "pyobjc-framework-coremedia" },
     { name = "pyobjc-framework-libdispatch" },
     { name = "pyobjc-framework-quartz" },
+    { name = "pyobjc-framework-speech" },
     { name = "rumps" },
 ]
 
@@ -94,6 +95,7 @@ requires-dist = [
     { name = "pyobjc-framework-coremedia", specifier = ">=11.0" },
     { name = "pyobjc-framework-libdispatch", specifier = ">=11.0" },
     { name = "pyobjc-framework-quartz", specifier = ">=11.0" },
+    { name = "pyobjc-framework-speech", specifier = ">=11.0" },
     { name = "rumps", specifier = ">=0.4.0" },
 ]
 
@@ -323,6 +325,26 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/87/0e/5df37e54dd1ac48c22c70ec692d5e552775991e29451283ac2214954f436/pyobjc_framework_quartz-13.1-cp314-cp314t-macosx_10_15_universal2.whl", hash = "sha256:41aefcddb9db7c8247c6a71c77d01906b21ca2245fdf1638361b03b3e1df6b1f", size = 218500, upload-time = "2026-11-24T20:21:56.133Z" },
     { url = "https://files.pythonhosted.org/packages/c8/aa/36b554f3d15795cbddc93263137387e9e4dcaab68b6664113f7f940c57a2/pyobjc_framework_quartz-13.1-cp315-cp315-macosx_10_15_universal2.whl", hash = "sha256:65dd5606ca56b5b3fec2b5dff88df24fc4cd937da22eb0b3b18df9868e39459e", size = 213631, upload-time = "2026-11-24T20:21:57.067Z" },
     { url = "https://files.pythonhosted.org/packages/44/22/17f1c7e0e9d14d190adc81c348bdb0fedddc34cd3df76027bd716708ca91/pyobjc_framework_quartz-13.1-cp315-cp315t-macosx_10_15_universal2.whl", hash = "sha256:3c7fc8e00b447f301eb9cd8162e51baaf49c3aa47e70420fed4630eee5812d1f", size = 218559, upload-time = "2026-11-24T20:21:58.297Z" },
+]
+
+[[package]]
+name = "pyobjc-framework-speech"
+version = "13.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pyobjc-core" },
+    { name = "pyobjc-framework-cocoa" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/fa/60/fb532336d88ca8372a526ff902a0ed91757707cb72342a5dc3a2484b8b51/pyobjc_framework_speech-13.1.tar.gz", hash = "sha256:8e89151118f8b7412650a373d0dde1c5205ce61eb7c3a732af98ecf12ea41e85", size = 28156, upload-time = "2026-11-24T20:26:38.52Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/72/0e/d8fe15a389c9d0cef36b9f41a6eb230d5f71a1ccc914dbd04fe610c7eefd/pyobjc_framework_speech-13.1-cp311-cp311-macosx_10_9_universal2.whl", hash = "sha256:2cd77f5a5e97cb154f870a8acf52b48c599a65c87d3048d6c7da71dc1cc84c6e", size = 9275, upload-time = "2026-11-24T20:23:22.127Z" },
+    { url = "https://files.pythonhosted.org/packages/67/5c/bae47c743b01b8735f778fb4b8c1668580d539b00937c0093070cf8ad493/pyobjc_framework_speech-13.1-cp312-cp312-macosx_10_13_universal2.whl", hash = "sha256:35e3855011918a6a7aa2d0733aa9e7d99ca69cb4f99d17eb8a4399eafcb8479d", size = 9284, upload-time = "2026-11-24T20:23:22.936Z" },
+    { url = "https://files.pythonhosted.org/packages/21/df/2313e23bb2f5a60322a6f4061b4753d3309813e829f7f65263d645b37d5a/pyobjc_framework_speech-13.1-cp313-cp313-macosx_10_13_universal2.whl", hash = "sha256:90c2c8ddfa40f0981a379fe02d23d4937a2c1225a598437d77fb4ebafe46b928", size = 9306, upload-time = "2026-11-24T20:23:23.644Z" },
+    { url = "https://files.pythonhosted.org/packages/88/f3/9d7261c05ba515921e90b33aca5b9b574058573833613958f6b1ebaa066e/pyobjc_framework_speech-13.1-cp313-cp313t-macosx_10_13_universal2.whl", hash = "sha256:5c935b75700ef926d1432faf3b161ea07b37ca66a37d306726e666961aa358f1", size = 9470, upload-time = "2026-11-24T20:23:24.361Z" },
+    { url = "https://files.pythonhosted.org/packages/5f/14/433ad03706ef7beaa79b809eb8b26d23068323e170535fe8a2983519645d/pyobjc_framework_speech-13.1-cp314-cp314-macosx_10_15_universal2.whl", hash = "sha256:d47ead362189abc31b4a79eb1e0b660c9a4b9bcfa5b10380115066d3a861477c", size = 9374, upload-time = "2026-11-24T20:23:25.046Z" },
+    { url = "https://files.pythonhosted.org/packages/20/54/34b263e73a7bc1c615e33a105ae4bc8449890c0d6bd9408c0f482ad41cc9/pyobjc_framework_speech-13.1-cp314-cp314t-macosx_10_15_universal2.whl", hash = "sha256:04d43eb4e235ab753329a4db49c0f57dcffc581ab5cfd4e729344286facf4114", size = 9526, upload-time = "2026-11-24T20:23:25.949Z" },
+    { url = "https://files.pythonhosted.org/packages/9d/87/f255a689cad1099267d2f56d13501d590c65d5f83c45e117d04226502037/pyobjc_framework_speech-13.1-cp315-cp315-macosx_10_15_universal2.whl", hash = "sha256:0b1300dbb3ffd68a40a480d00b27db492a0e80d4f5f01e1480636c4aaa7d82e0", size = 9359, upload-time = "2026-11-24T20:23:26.678Z" },
+    { url = "https://files.pythonhosted.org/packages/45/d1/b233c27d6675426ee8f7612dff25a4bf166c580eb79aa7deb0ac23bcb769/pyobjc_framework_speech-13.1-cp315-cp315t-macosx_10_15_universal2.whl", hash = "sha256:d001507fc968eeed7a916a2a2015f51341c06c19e1a5635f52991270f247bcf2", size = 9523, upload-time = "2026-11-24T20:23:27.383Z" },
 ]
 
 [[package]]
