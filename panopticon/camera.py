@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import base64
+import logging
 import threading
 import time
+from functools import cache
 from typing import Callable
 
 import AVFoundation as AV
@@ -18,6 +20,27 @@ from PyObjCTools import AppHelper
 _FRAME_TIMEOUT_SECONDS = 4.0
 _EXPOSURE_SETTLE_SECONDS = 0.25
 PERMISSION_HINT = "Allow Panopticon in System Settings → Privacy & Security → Camera."
+logger = logging.getLogger("panopticon")
+
+
+@cache
+def _discovery():
+    # AVFoundation keeps the device list current as cameras come and go.
+    external = getattr(AV, "AVCaptureDeviceTypeExternal", AV.AVCaptureDeviceTypeExternalUnknown)
+    return AV.AVCaptureDeviceDiscoverySession.discoverySessionWithDeviceTypes_mediaType_position_(
+        [AV.AVCaptureDeviceTypeBuiltInWideAngleCamera, external],
+        AV.AVMediaTypeVideo,
+        AV.AVCaptureDevicePositionUnspecified,
+    )
+
+
+def camera_devices() -> dict[str, AV.AVCaptureDevice]:
+    # Automatic uses the first device. Prefer the Mac's camera over virtual inputs like OBS.
+    devices = sorted(
+        _discovery().devices(),
+        key=lambda device: device.deviceType() != AV.AVCaptureDeviceTypeBuiltInWideAngleCamera,
+    )
+    return {str(device.uniqueID()): device for device in devices if device.isConnected()}
 
 
 def request_access(callback: Callable[[bool], None]) -> None:
@@ -67,14 +90,16 @@ class _CameraFrame(
             self.ready.set()
 
 
-def capture_camera() -> str:
+def capture_camera(camera_id: str | None) -> str:
     """Run on the watcher thread and release the camera before model inference."""
     status = AV.AVCaptureDevice.authorizationStatusForMediaType_(AV.AVMediaTypeVideo)
     if status != AV.AVAuthorizationStatusAuthorized:
         raise PermissionError(PERMISSION_HINT)
-    device = AV.AVCaptureDevice.defaultDeviceWithMediaType_(AV.AVMediaTypeVideo)
+    devices = camera_devices()
+    # Only Automatic can fall back to a different device.
+    device = next(iter(devices.values()), None) if camera_id is None else devices.get(camera_id)
     if device is None:
-        raise RuntimeError("No camera connected")
+        raise RuntimeError("Selected camera disconnected" if camera_id else "No camera connected")
     source, error = AV.AVCaptureDeviceInput.deviceInputWithDevice_error_(device, None)
     if source is None:
         raise RuntimeError(error.localizedDescription())
@@ -93,6 +118,7 @@ def capture_camera() -> str:
         session.startRunning()
         if not session.isRunning() or not frame.ready.wait(_FRAME_TIMEOUT_SECONDS) or not frame.jpeg:
             raise RuntimeError(frame.error or "No image from camera")
+        logger.info("event=camera_captured device=%r", str(device.localizedName()))
         return frame.jpeg
     finally:
         output.setSampleBufferDelegate_queue_(None, None)

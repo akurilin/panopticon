@@ -139,6 +139,7 @@ class FocusWatcher:
     def _restore_mode(self) -> None:
         # Restore before the worker can capture a screen. Only user controls persist.
         orwell_mode = False
+        camera_id = None
         try:
             saved = json.loads(self._state_path.read_text(encoding="utf-8"))
             mode = UserMode(saved["mode"])
@@ -147,6 +148,10 @@ class FocusWatcher:
                 if not math.isfinite(until):
                     raise ValueError("Invalid snooze deadline")
                 self._snooze_until = until
+            if "camera_id" in saved:
+                if not isinstance(saved["camera_id"], str) or not saved["camera_id"]:
+                    raise ValueError("Invalid saved camera")
+                camera_id = saved["camera_id"]
             orwell_mode = saved.get("orwell_mode") is True
         except FileNotFoundError:
             return
@@ -155,7 +160,7 @@ class FocusWatcher:
             self.logger.warning("event=mode_restore_failed err=%s", exc)
             mode = UserMode.STOPPED
         with self._lock:
-            self._state = replace(self._state, mode=mode, orwell_mode=orwell_mode)
+            self._state = replace(self._state, mode=mode, orwell_mode=orwell_mode, camera_id=camera_id)
             self._refresh_snooze_locked()
         self.logger.info("event=mode_restored mode=%s", self._state.mode.value)
 
@@ -174,12 +179,14 @@ class FocusWatcher:
     def _save_mode_locked(self) -> bool:
         mode = self._state.mode
         try:
-            if mode == UserMode.RUNNING and not self._state.orwell_mode:
+            if mode == UserMode.RUNNING and not self._state.orwell_mode and not self._state.camera_id:
                 self._state_path.unlink(missing_ok=True)
             else:
                 saved: dict[str, str | float | bool] = {"mode": mode.value}
                 if self._state.orwell_mode:
                     saved["orwell_mode"] = True
+                if self._state.camera_id:
+                    saved["camera_id"] = self._state.camera_id
                 if mode == UserMode.SNOOZED:
                     saved["snooze_until"] = self._snooze_until
                 save_json(self._state_path, saved)
@@ -189,17 +196,25 @@ class FocusWatcher:
             return False
 
     def set_orwell_mode(self, enabled: bool) -> None:
-        with self._lock:
-            # Drop any result captured under the previous camera preference.
-            self._generation += 1
-            self._needs_eval_reset = True
-            self._set_state_locked(
-                orwell_mode=enabled, camera_unavailable=False,
-                verdict=Verdict.NONE, activity=_WAITING_FOR_CHECK,
-            )
-            saved = self._save_mode_locked()
+        self._update_camera(orwell_mode=enabled)
         self.logger.info("event=orwell_mode enabled=%s", enabled)
-        self._wake_event.set()
+
+    def select_camera(self, camera_id: str | None) -> None:
+        self._update_camera(camera_id=camera_id)
+
+    def _update_camera(self, **changes) -> None:
+        with self._lock:
+            # Invalidate old frames on a switch. Picking a camera while Orwell
+            # Mode is off should leave the current screen check alone.
+            active = self._state.orwell_mode or changes.get("orwell_mode", False)
+            if active:
+                self._generation += 1
+                self._needs_eval_reset = True
+                changes.update(verdict=Verdict.NONE, activity=_WAITING_FOR_CHECK)
+            self._set_state_locked(camera_unavailable=False, **changes)
+            saved = self._save_mode_locked()
+        if active:
+            self._wake_event.set()
         if not saved:
             self._notify_cb(
                 "Couldn’t save the camera setting. Check Orwell Mode after restarting.",
@@ -475,6 +490,7 @@ class FocusWatcher:
             self._refresh_snooze_locked()
             mode = self._state.mode
             orwell = self._state.orwell_mode and mode == UserMode.RUNNING
+            camera_id = self._state.camera_id
             force = self._force_check
             gen = self._generation
 
@@ -521,7 +537,7 @@ class FocusWatcher:
         focus, raw, trigger_reason, diffs, observed_at = due
 
         # 3. Run local VLM inference
-        camera_image = self._camera_snapshot(gen) if orwell else None
+        camera_image = self._camera_snapshot(gen, camera_id) if orwell else None
         if is_idle and not camera_image and not was_dictating:
             self._last_judgment = None
             self._enter_idle(idle_s)
@@ -693,14 +709,14 @@ class FocusWatcher:
 
         return focus, raw, trigger_reason, diffs, observed_at
 
-    def _camera_snapshot(self, gen: int) -> str | None:
+    def _camera_snapshot(self, gen: int, camera_id: str | None) -> str | None:
         # A disconnected or blocked camera must not stop normal screen checks.
         try:
             from panopticon.camera import capture_camera
 
             if not self._generation_is_current(gen):
                 return None
-            image = capture_camera()
+            image = capture_camera(camera_id)
         except Exception as exc:
             if not self.snapshot().camera_unavailable and self._update_state(
                 gen=gen, camera_unavailable=True

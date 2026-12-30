@@ -45,6 +45,8 @@ Both settings survive a restart.
 
 **Orwell Mode is off by default.** Choose **Orwell Mode (Camera)** from the eye menu and allow camera access. A checkmark means it's on. Choose it again to turn it off. Panopticon remembers your choice across restarts.
 
+Use **Camera** in the same menu to choose the input, even while Orwell Mode is off. **Automatic** prefers the Mac's built-in camera over external and virtual cameras like OBS. Choose a specific camera to keep using only that device. If you unplug it, screen checks continue until you reconnect it or choose another camera.
+
 While watching, Panopticon takes one camera snapshot with each focus check, then releases the camera. Scheduled checks continue even when the screen stays still and you haven't touched the keyboard or mouse. Stopping, snoozing, locking the Mac or putting the displays to sleep pauses camera checks.
 
 If you're clearly focused on your phone, Panopticon can remind you even with a work document open or an agent running. Looking down alone doesn't count. A snapshot can't tell a quick phone check from a long scroll.

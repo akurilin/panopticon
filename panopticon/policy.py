@@ -64,6 +64,7 @@ class WatcherState:
 
     mode: UserMode = UserMode.RUNNING
     orwell_mode: bool = False
+    camera_id: str | None = None
     camera_unavailable: bool = False
     snooze_remaining_min: int = 0
     router_state: RouterState = RouterState.IDLE_READY

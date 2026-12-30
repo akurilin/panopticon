@@ -9,6 +9,7 @@ from PyObjCTools import AppHelper
 import rumps
 
 from panopticon.analytics import AnalyticsWindow
+from panopticon.camera import PERMISSION_HINT, camera_devices, request_access
 from panopticon.config import Config
 from panopticon.diagnostics import LOG_PATH
 from panopticon.history import HEARTBEAT_SECONDS
@@ -103,6 +104,12 @@ class PanopticonApp(rumps.App):
         self.snooze_item = rumps.MenuItem(f"Snooze {SNOOZE_MINUTES} Minutes", callback=self._snooze)
         self.check_now_item = rumps.MenuItem("Check Now", callback=self._check_now)
         self.orwell_item = rumps.MenuItem(_ORWELL_TITLE, callback=self._toggle_orwell)
+        self.camera_menu = rumps.MenuItem("Camera")
+        self.automatic_camera = rumps.MenuItem("Automatic", callback=lambda _: self._select_camera(None))
+        self.missing_camera = rumps.MenuItem("Selected camera disconnected")
+        self.missing_camera.state = True
+        self.camera_menu.update([self.automatic_camera, self.missing_camera])
+        self.camera_rows: dict[str, rumps.MenuItem] = {}
         self.set_context_item = rumps.MenuItem(
             "Set Current Context / Goal…", callback=self._edit_context
         )
@@ -120,6 +127,7 @@ class PanopticonApp(rumps.App):
             rumps.MenuItem("View Analytics…", callback=self._open_analytics),
             self.set_context_item,
             self.orwell_item,
+            self.camera_menu,
             self.check_now_item,
             self.start_item,
             self.stop_item,
@@ -211,6 +219,33 @@ class PanopticonApp(rumps.App):
         self.orwell_item.title = (
             "Orwell Mode (Camera unavailable)" if snap.camera_unavailable else _ORWELL_TITLE
         )
+        self._refresh_cameras(snap.camera_id)
+
+    def _refresh_cameras(self, selected: str | None) -> None:
+        # Reading discovery metadata never starts a camera session. Keep menu
+        # items keyed by device ID so a reconnect retains the checkmark.
+        devices = camera_devices()
+        names = {uid: str(device.localizedName()) for uid, device in devices.items()}
+        automatic = next(iter(names.values()), "No camera connected")
+        self.automatic_camera.title = f"Automatic · {automatic}"
+        self.automatic_camera.state = selected is None
+        self.missing_camera.hidden = selected is None or selected in names
+        current = automatic if selected is None else names.get(selected, "Disconnected")
+        self.camera_menu.title = f"Camera: {current}"
+        for uid, name in names.items():
+            if uid not in self.camera_rows:
+                item = rumps.MenuItem(name, callback=lambda _, key=uid: self._select_camera(key))
+                self.camera_rows[uid] = item
+                self.camera_menu[uid] = item
+            self.camera_rows[uid].title = name
+        for uid, item in self.camera_rows.items():
+            item.hidden = uid not in names
+            item.state = uid == selected
+
+    def _select_camera(self, camera_id: str | None) -> None:
+        if self.watcher.snapshot().camera_id != camera_id:
+            self.watcher.select_camera(camera_id)
+            self._refresh_ui(None)
 
     def _toggle_orwell(self, _sender) -> None:
         if self.watcher.snapshot().orwell_mode:
@@ -218,14 +253,10 @@ class PanopticonApp(rumps.App):
             self._refresh_ui(None)
             return
 
-        from panopticon.camera import request_access
-
         self.orwell_item.set_callback(None)
         request_access(self._camera_permission)
 
     def _camera_permission(self, granted: bool) -> None:
-        from panopticon.camera import PERMISSION_HINT
-
         self.orwell_item.set_callback(self._toggle_orwell)
         if granted:
             self.watcher.set_orwell_mode(True)
