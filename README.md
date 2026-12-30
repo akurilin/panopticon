@@ -37,7 +37,9 @@ Panopticon keeps camera frames out of diagnostic archives. Logs can still mentio
 
 ## View your focus history
 
-Choose **View Analytics…** from the eye menu.
+Choose **View Analytics…** from the eye menu. Here's a sample workday.
+
+![Panopticon’s Analytics window showing an eight-hour timeline, an 87% focus rate, five reminders, and time by activity.](docs/panopticon-analytics.png)
 
 - **Timeline** opens on the last 24 hours. Scroll to zoom, drag to pan, and click a block for its activity and duration. Diamonds mark reminders.
 - **Time by activity** totals the visible part of the timeline.
