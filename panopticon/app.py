@@ -149,9 +149,11 @@ class PanopticonApp(rumps.App):
         self.watcher.start()
         snap = self.watcher.snapshot()
         if snap.mode == UserMode.RUNNING:
-            sources = "screens and camera" if snap.orwell_mode else "screens"
+            message = f"Checking your screens every {self.config.interval_seconds}s."
+            if snap.orwell_mode:
+                message += " Orwell Mode uses camera snapshots to spot phone use."
             self._dispatch_toast(
-                f"Watching your {sources} every {self.config.interval_seconds}s.",
+                message,
                 "Panopticon",
                 "Active",
                 "info",
@@ -268,9 +270,10 @@ class PanopticonApp(rumps.App):
         AppKit.NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
         win = rumps.Window(
             message=(
-                "What are you working on?\n"
-                "Your goal adds to what already counts as productive, including "
-                "coding, office work, learning and research."
+                "What are you working on? Coding, office work, learning and research "
+                "already count as productive.\n\n"
+                "Doomscrolling on your phone while a build runs? With Orwell Mode on, "
+                "Panopticon can use your camera to spot phone use and give you a nudge."
             ),
             title="Panopticon — Current Context / Goal",
             default_text=self.watcher.current_context(),

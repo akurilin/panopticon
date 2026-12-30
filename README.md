@@ -2,9 +2,11 @@
 
 # Panopticon — now with Orwell mode!
 
-You opened Reddit to look up a compiler error. Twenty minutes later, you're reading about a stranger's kitchen remodel.
+You opened Reddit to look up a compiler error. Now you're reading about a stranger's kitchen remodel.
 
-Panopticon lives in your Mac's menu bar. It checks your screens against your goal and nudges you when you drift. Nothing gets blocked or closed.
+Or maybe your code is still on screen. You picked up your phone to check one text, and twenty minutes later you're still doomscrolling.
+
+Panopticon lives in your Mac's menu bar. It checks your screens against your goal and nudges you when you drift. Turn on **Orwell Mode** and it also uses camera snapshots to spot phone use. Nothing gets blocked or closed.
 
 **Every check runs offline on your Mac.** No cloud AI or telemetry.
 
@@ -31,7 +33,7 @@ Choose **Snooze 5 Minutes** for a short break. **Stop Watching** pauses checks u
 
 Each focus check takes one snapshot, then releases the camera. Checks continue while you're idle and pause when you stop watching, snooze, lock your Mac, or put the displays to sleep.
 
-If you're focused on your phone, you can get a nudge even with a work document open. Looking down alone doesn't count. A snapshot can't tell a quick check from a long scroll.
+Scrolling through bad news on your phone while a build runs? Panopticon can nudge you even before the build finishes. Looking down alone doesn't count. A snapshot can't tell a quick check from a long scroll.
 
 Panopticon keeps camera frames out of diagnostic archives. Logs can still mention phone use.
 
