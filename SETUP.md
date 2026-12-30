@@ -88,6 +88,17 @@ The oldest archives are removed as needed to keep their combined size within 1 G
 - **Open config.json** — edits to `config.json` reload automatically without restarting.
 - **Quit Panopticon** — exits cleanly.
 
+## Raycast
+
+In **Raycast Settings → Script Commands**, click **+** beside **Script Folders** and add this checkout’s [`raycast` folder](raycast). Search for **Panopticon** or assign hotkeys. [Raycast’s Script Commands guide](https://manual.raycast.com/script-commands) covers setup.
+
+- **Start Panopticon** launches the app if needed and resumes watching with your saved inputs.
+- **Pause Panopticon for 5 Minutes** snoozes active monitoring. **Stop Panopticon** keeps the app open and stops automatic checks until you start again.
+- **Panopticon Status** reports the current mode, including time left on a snooze. **Panopticon Check Now** requests one check using the same rules as the menu.
+- **Quit Panopticon** exits the app and preserves the current mode.
+
+Only Start launches the app. The scripts talk directly to the menu bar app through a local macOS message port. You can also run them from Terminal, for example `./raycast/status.sh`.
+
 ## Useful CLI Commands
 
 ```bash

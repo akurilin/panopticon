@@ -25,7 +25,7 @@ Panopticon looks at what you're doing across all displays, with extra attention 
 - **Audio apps** are neutral. If you play music while coding or scrolling, Panopticon judges the coding or scrolling.
 - **Public feeds and unrelated news** can trigger a reminder. Opening a Reddit thread to solve that compiler error is fine.
 
-Choose **Snooze 5 Minutes** for a short break. **Stop Watching** pauses checks until you choose **Start Watching**. Both settings survive a restart.
+Choose **Snooze 5 Minutes** for a short break. **Stop Watching** pauses checks until you choose **Start Watching**. Both settings survive a restart. You can also [control Panopticon from Raycast](SETUP.md#raycast).
 
 ## Orwell Mode
 

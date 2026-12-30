@@ -8,10 +8,11 @@ import objc
 from PyObjCTools import AppHelper
 import rumps
 
-from panopticon import speech
+from panopticon import control, speech
 from panopticon.analytics import AnalyticsWindow
 from panopticon.camera import PERMISSION_HINT, camera_devices, request_access
 from panopticon.config import Config
+from panopticon.control import Command
 from panopticon.diagnostics import LOG_PATH
 from panopticon.history import HEARTBEAT_SECONDS
 from panopticon.model_menu import ModelMenu
@@ -182,6 +183,7 @@ class PanopticonApp(rumps.App):
 
         self._power_observer = _SystemPowerObserver.alloc().initWithWatcher_(self.watcher)
         self._register_power_observers()
+        self._control_port = control.listen(self._control)
 
         rumps.events.before_quit.register(self._cleanup)
         # Show the restored mode immediately and announce only active monitoring.
@@ -324,6 +326,28 @@ class PanopticonApp(rumps.App):
             self.watcher.update_context(response.text.strip())
             self.context_preview_item.title = f"Goal: {_truncate(self.watcher.current_context(), 48)}"
 
+    def _control(self, command: Command) -> str:
+        # Match the visible menu actions, including a no-op Start while running.
+        snap = self.watcher.snapshot()
+        if command == Command.START and snap.mode != UserMode.RUNNING:
+            self._start_watching(None)
+        elif command == Command.STOP and snap.mode != UserMode.STOPPED:
+            self._stop_watching(None)
+        elif command == Command.PAUSE and snap.mode == UserMode.RUNNING:
+            self._snooze(None)
+        elif command == Command.CHECK:
+            self._check_now(None)
+            return "Panopticon check requested."
+        elif command == Command.QUIT:
+            # Let the run loop send the reply before terminating.
+            AppHelper.callAfter(self._quit, None)
+            return "Quitting Panopticon."
+
+        snap = self.watcher.snapshot()
+        if snap.mode != UserMode.RUNNING or snap.monitoring_unavailable:
+            return f"Panopticon · {derive_presentation(snap)[1]}"
+        return "Panopticon is watching."
+
     def _start_watching(self, _sender) -> None:
         self.watcher.set_watching(True)
         self._refresh_ui(None)
@@ -377,6 +401,7 @@ class PanopticonApp(rumps.App):
             wnc.addObserver_selector_name_object_(self._power_observer, sel, name, None)
 
     def _cleanup(self) -> None:
+        control.close(self._control_port)
         try:
             Foundation.NSDistributedNotificationCenter.defaultCenter().removeObserver_(
                 self._power_observer
