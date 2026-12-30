@@ -338,6 +338,9 @@ class PanopticonApp(rumps.App):
         elif command == Command.CHECK:
             self._check_now(None)
             return "Panopticon check requested."
+        elif command == Command.ANALYTICS:
+            self._open_analytics(None)
+            return "Opening Panopticon Analytics."
         elif command == Command.QUIT:
             # Let the run loop send the reply before terminating.
             AppHelper.callAfter(self._quit, None)

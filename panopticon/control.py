@@ -25,6 +25,7 @@ class Command(IntEnum):
     STATUS = 4
     CHECK = 5
     QUIT = 6
+    ANALYTICS = 7
 
 
 # Keep the native callback alive for the lifetime of the app.
@@ -53,8 +54,8 @@ def close(port):
 
 def send(command: Command) -> str:
     port = cf.CFMessagePortCreateRemote(None, _PORT_NAME)
-    if port is None and command == Command.START:
-        # open returns before the menu is ready. Only Start may launch the app.
+    if port is None and command in (Command.START, Command.ANALYTICS):
+        # Wait for the menu, then send the original command so Analytics preserves the mode.
         app = PROJECT_ROOT / "Panopticon.app"
         if not app.exists():
             raise SystemExit("Run ./setup to build Panopticon.app first.")

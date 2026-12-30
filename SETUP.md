@@ -95,9 +95,10 @@ In **Raycast Settings → Script Commands**, click **+** beside **Script Folders
 - **Start Panopticon** launches the app if needed and resumes watching with your saved inputs.
 - **Pause Panopticon for 5 Minutes** snoozes active monitoring. **Stop Panopticon** keeps the app open and stops automatic checks until you start again.
 - **Panopticon Status** reports the current mode, including time left on a snooze. **Panopticon Check Now** requests one check using the same rules as the menu.
+- **Panopticon Analytics** opens your focus history or brings the existing window forward. If the app is closed, it launches in its saved watching mode.
 - **Quit Panopticon** exits the app and preserves the current mode.
 
-Only Start launches the app. The scripts talk directly to the menu bar app through a local macOS message port. You can also run them from Terminal, for example `./raycast/status.sh`.
+The scripts talk directly to the menu bar app through a local macOS message port. You can also run them from Terminal, for example `./raycast/status.sh`.
 
 ## Useful CLI Commands
 
