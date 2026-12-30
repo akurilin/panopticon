@@ -63,6 +63,8 @@ class WatcherState:
     """Orthogonal state snapshot — user mode, router state, transient health, and last verdict never collide."""
 
     mode: UserMode = UserMode.RUNNING
+    orwell_mode: bool = False
+    camera_unavailable: bool = False
     snooze_remaining_min: int = 0
     router_state: RouterState = RouterState.IDLE_READY
     router_detail: str = "Checking local router..."

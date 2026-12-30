@@ -17,6 +17,8 @@ from panopticon.policy import SNOOZE_MINUTES, UserMode, derive_presentation
 from panopticon.toast import ASSETS_DIR, ToastManager
 from panopticon.watcher import FocusWatcher
 
+_ORWELL_TITLE = "Orwell Mode (Camera)"
+
 
 def _icon_path(variant: str) -> str | None:
     # rumps opens one file at 20 points. Give AppKit the full Retina artwork.
@@ -100,6 +102,7 @@ class PanopticonApp(rumps.App):
         self.stop_item = rumps.MenuItem("Stop Watching", callback=self._stop_watching)
         self.snooze_item = rumps.MenuItem(f"Snooze {SNOOZE_MINUTES} Minutes", callback=self._snooze)
         self.check_now_item = rumps.MenuItem("Check Now", callback=self._check_now)
+        self.orwell_item = rumps.MenuItem(_ORWELL_TITLE, callback=self._toggle_orwell)
         self.set_context_item = rumps.MenuItem(
             "Set Current Context / Goal…", callback=self._edit_context
         )
@@ -116,6 +119,7 @@ class PanopticonApp(rumps.App):
             None,
             rumps.MenuItem("View Analytics…", callback=self._open_analytics),
             self.set_context_item,
+            self.orwell_item,
             self.check_now_item,
             self.start_item,
             self.stop_item,
@@ -135,9 +139,11 @@ class PanopticonApp(rumps.App):
         # Show the restored mode immediately and announce only active monitoring.
         self._refresh_ui(None)
         self.watcher.start()
-        if self.watcher.snapshot().mode == UserMode.RUNNING:
+        snap = self.watcher.snapshot()
+        if snap.mode == UserMode.RUNNING:
+            sources = "screens and camera" if snap.orwell_mode else "screens"
             self._dispatch_toast(
-                f"Watching your screens every {self.config.interval_seconds}s.",
+                f"Watching your {sources} every {self.config.interval_seconds}s.",
                 "Panopticon",
                 "Active",
                 "info",
@@ -201,6 +207,31 @@ class PanopticonApp(rumps.App):
         self.start_item.title = "Resume Watching" if snap.mode == UserMode.SNOOZED else "Start Watching"
         self.stop_item.hidden = snap.mode == UserMode.STOPPED
         self.snooze_item.hidden = snap.mode != UserMode.RUNNING
+        self.orwell_item.state = snap.orwell_mode
+        self.orwell_item.title = (
+            "Orwell Mode (Camera unavailable)" if snap.camera_unavailable else _ORWELL_TITLE
+        )
+
+    def _toggle_orwell(self, _sender) -> None:
+        if self.watcher.snapshot().orwell_mode:
+            self.watcher.set_orwell_mode(False)
+            self._refresh_ui(None)
+            return
+
+        from panopticon.camera import request_access
+
+        self.orwell_item.set_callback(None)
+        request_access(self._camera_permission)
+
+    def _camera_permission(self, granted: bool) -> None:
+        from panopticon.camera import PERMISSION_HINT
+
+        self.orwell_item.set_callback(self._toggle_orwell)
+        if granted:
+            self.watcher.set_orwell_mode(True)
+        else:
+            self._dispatch_toast(PERMISSION_HINT, subtitle="Orwell Mode is off", style="info")
+        self._refresh_ui(None)
 
     def _edit_context(self, _sender) -> None:
         AppKit.NSApplication.sharedApplication().activateIgnoringOtherApps_(True)

@@ -61,16 +61,19 @@ Setup briefly starts the new router to verify the preset. Panopticon then starts
 
 Inference runs on your Mac. Use a trusted local server because it receives screenshots, window titles, browser context and your goal. Shared servers manage their own logs. Git ignores `logs/`, `config.json`, `config.state.json`, `.llama/`, `.venv/` and the built app. If you add a shared preset that uses downloaded weights, keep the files in `.llama/` in place.
 
-The watcher writes `panopticon.log` directly in the macOS temporary directory (`$TMPDIR`). Logs can include URLs, goals, activity descriptions and reminder text. Each `event=check_images` entry names a timestamped ZIP beside the log. It contains the JPEGs sent to the model, including a bottom-center close-up for dictation detection. One-shot CLI checks also save these images. Skipped checks and synthetic model validation produce no archives.
+The watcher writes `panopticon.log` directly in the macOS temporary directory (`$TMPDIR`). Logs can include URLs, goals, activity descriptions and reminder text. Each `event=check_images` entry names a timestamped ZIP beside the log. It contains display JPEGs and a bottom-center close-up for dictation detection. One-shot CLI checks also save these images. Skipped checks and synthetic model validation produce no archives.
+
+With **Orwell Mode (Camera)** enabled, the local model also receives a camera snapshot. Panopticon keeps the frame in memory and excludes it from the ZIP. Phone distractions appear in the log and contribute to distracted time in analytics. The camera turns on briefly for each check, including scheduled checks during keyboard and mouse inactivity. This increases power use. Locking the screen or sleeping the displays suspends checks.
 
 The oldest archives are removed as needed to keep their combined size within 1 GB. Logs rotate at 5 MiB with five backups. There is no startup purge. macOS can remove temporary files independently. Analytics and settings remain persistent.
 
 ## Menu Bar Controls
 
 - **Set Current Context / Goal…** — saves immediately to `config.json` and resets prior activity history so the new goal takes effect cleanly.
-- **Check Now** — run an immediate screen evaluation.
+- **Orwell Mode (Camera)** is off by default. Enable it to detect visible phone use while watching, even while waiting for a build or agent. If access is denied, allow Panopticon in **System Settings → Privacy & Security → Camera** and enable the mode again. If the camera becomes unavailable, screen checks continue.
+- **Check Now** runs an immediate check. It includes the camera only while watching with Orwell Mode enabled. The `--once` CLI command always checks screens alone.
 - **Stop Watching** shows a red square. Automatic checks stay off across relaunches and reboots until you choose **Start Watching**.
-- **Snooze 5 Minutes** shows two gold pause bars and keeps its original end time, including time asleep or powered off. Choose **Resume Watching** to end it early. Panopticon saves only the mode and snooze deadline in a local, Git-ignored `config.state.json` beside your settings, then removes the file on resume.
+- **Snooze 5 Minutes** shows two gold pause bars and keeps its original end time, including time asleep or powered off. Choose **Resume Watching** to end it early. Panopticon saves the watching mode, snooze deadline and Orwell Mode preference in a local, Git-ignored `config.state.json` beside your settings. It removes the file when watching resumes with Orwell Mode off.
 - **Test Notification** — preview the custom floating Panopticon alert banner.
 - **Show Log in Finder** — reveals the diagnostic log alongside the screenshot archives.
 - **Open config.json** — edits to `config.json` reload automatically without restarting.

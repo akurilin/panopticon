@@ -30,7 +30,7 @@ def _trim_screenshots() -> None:
 
 
 def save_check(displays: list[tuple[int, str]], detail: str) -> None:
-    # JPEGs are already compressed. Bundle the exact model inputs for one verdict.
+    # Only display content belongs in diagnostics. Camera frames stay in memory.
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     path = TEMP_DIR / f"{_CHECK_PREFIX}{stamp}.zip"
     try:

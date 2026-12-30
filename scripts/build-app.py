@@ -281,6 +281,10 @@ def build_app_bundle() -> None:
         "LSUIElement": True,
         "NSHighResolutionCapable": True,
         "NSScreenCaptureUsageDescription": "Panopticon captures screenshots locally to keep you focused.",
+        "NSCameraUsageDescription": (
+            "Orwell Mode takes a camera snapshot during focus checks to detect phone use. "
+            "Panopticon analyzes it locally and does not save the camera image."
+        ),
     }
     with open(contents / "Info.plist", "wb") as f:
         plistlib.dump(plist, f)

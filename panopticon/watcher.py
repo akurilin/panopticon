@@ -138,6 +138,7 @@ class FocusWatcher:
 
     def _restore_mode(self) -> None:
         # Restore before the worker can capture a screen. Only user controls persist.
+        orwell_mode = False
         try:
             saved = json.loads(self._state_path.read_text(encoding="utf-8"))
             mode = UserMode(saved["mode"])
@@ -146,6 +147,7 @@ class FocusWatcher:
                 if not math.isfinite(until):
                     raise ValueError("Invalid snooze deadline")
                 self._snooze_until = until
+            orwell_mode = saved.get("orwell_mode") is True
         except FileNotFoundError:
             return
         except (OSError, ValueError, KeyError, TypeError, OverflowError) as exc:
@@ -153,7 +155,7 @@ class FocusWatcher:
             self.logger.warning("event=mode_restore_failed err=%s", exc)
             mode = UserMode.STOPPED
         with self._lock:
-            self._state = replace(self._state, mode=mode)
+            self._state = replace(self._state, mode=mode, orwell_mode=orwell_mode)
             self._refresh_snooze_locked()
         self.logger.info("event=mode_restored mode=%s", self._state.mode.value)
 
@@ -166,17 +168,43 @@ class FocusWatcher:
         self._set_state_locked(
             mode=mode, verdict=Verdict.NONE, activity=_WAITING_FOR_CHECK, observed_at=observed_at,
         )
+        self._save_mode_locked()
+        self.logger.info("event=mode_change mode=%s", mode.value)
+
+    def _save_mode_locked(self) -> bool:
+        mode = self._state.mode
         try:
-            if mode == UserMode.RUNNING:
+            if mode == UserMode.RUNNING and not self._state.orwell_mode:
                 self._state_path.unlink(missing_ok=True)
             else:
-                saved: dict[str, str | float] = {"mode": mode.value}
+                saved: dict[str, str | float | bool] = {"mode": mode.value}
+                if self._state.orwell_mode:
+                    saved["orwell_mode"] = True
                 if mode == UserMode.SNOOZED:
-                    saved["snooze_until"] = until
+                    saved["snooze_until"] = self._snooze_until
                 save_json(self._state_path, saved)
+            return True
         except OSError as exc:
             self.logger.warning("event=mode_save_failed err=%s", exc)
-        self.logger.info("event=mode_change mode=%s", mode.value)
+            return False
+
+    def set_orwell_mode(self, enabled: bool) -> None:
+        with self._lock:
+            # Drop any result captured under the previous camera preference.
+            self._generation += 1
+            self._needs_eval_reset = True
+            self._set_state_locked(
+                orwell_mode=enabled, camera_unavailable=False,
+                verdict=Verdict.NONE, activity=_WAITING_FOR_CHECK,
+            )
+            saved = self._save_mode_locked()
+        self.logger.info("event=orwell_mode enabled=%s", enabled)
+        self._wake_event.set()
+        if not saved:
+            self._notify_cb(
+                "Couldn’t save the camera setting. Check Orwell Mode after restarting.",
+                "Panopticon", "Orwell Mode", "info",
+            )
 
     def _refresh_snooze_locked(self) -> float:
         # A wall-clock deadline survives reboot and includes time spent asleep.
@@ -379,6 +407,12 @@ class FocusWatcher:
             self.logger.info("event=idle_enter idle_s=%.1f", idle_s)
         self._update_state(is_idle=True, idle_seconds=int(idle_s))
 
+    def _exit_idle(self) -> None:
+        if self._was_idle:
+            self._was_idle = False
+            self.logger.info("event=idle_exit")
+        self._update_state(is_idle=False, idle_seconds=0)
+
     def _record_error(self, message: str) -> None:
         self._consecutive_errors += 1
         self._error_backoff_until_mono = time.monotonic() + _ERROR_BACKOFF_SECONDS
@@ -440,6 +474,7 @@ class FocusWatcher:
 
             self._refresh_snooze_locked()
             mode = self._state.mode
+            orwell = self._state.orwell_mode and mode == UserMode.RUNNING
             force = self._force_check
             gen = self._generation
 
@@ -463,35 +498,44 @@ class FocusWatcher:
         if not force and now_mono < self._error_backoff_until_mono:
             return
 
-        # 1. Idle check (0% GPU; pmset cached 30s while idle)
-        # Voice input may outlast the keyboard/mouse idle threshold. Keep checking
-        # a visible recorder on the normal capture schedule until it disappears.
+        # 1. Phone scrolling can leave both input devices and every display idle.
+        # Keep checking on the slower screen schedule while the user is idle.
+        visual_poll_due = now_mono - self._last_capture_mono >= cfg.interval_seconds
+        last = self._last_judgment
+        was_dictating = last and last.is_dictating
         is_idle = False
         if not force:
             is_idle, idle_s = self._is_idle_without_video(cfg, now_mono)
-            if is_idle and not (self._last_judgment and self._last_judgment.is_dictating):
+        if is_idle and not was_dictating:
+            if not (orwell and last and last.is_using_phone):
                 self._enter_idle(idle_s)
+            if not orwell or not visual_poll_due:
                 return
-        if self._was_idle:
-            self._was_idle = False
-            self.logger.info("event=idle_exit")
-        self._update_state(is_idle=False, idle_seconds=0)
+        else:
+            self._exit_idle()
 
         # 2. Check whether any trigger is due.
-        due = self._check_triggers(cfg, now_mono, force, http, gen)
+        due = self._check_triggers(cfg, now_mono, force, http, gen, visual_poll_due, orwell)
         if due is None:
             return
         focus, raw, trigger_reason, diffs, observed_at = due
 
         # 3. Run local VLM inference
-        judgment, encode_ms = self._run_judgment(cfg, raw, http, gen, diffs)
-        if judgment is None:
-            return
-        if is_idle and not judgment.is_dictating:
-            # The recorder is gone and there was no other input. Resume idle quietly.
+        camera_image = self._camera_snapshot(gen) if orwell else None
+        if is_idle and not camera_image and not was_dictating:
             self._last_judgment = None
             self._enter_idle(idle_s)
             return
+        judgment, encode_ms = self._run_judgment(cfg, raw, http, gen, diffs, camera_image)
+        if judgment is None:
+            return
+        if is_idle:
+            # A parked app alone cannot establish activity while the user is away.
+            if not (judgment.is_dictating or judgment.is_using_phone):
+                self._last_judgment = None
+                self._enter_idle(idle_s)
+                return
+            self._exit_idle()
 
         # 4. Commit verdict, telemetry, productive cache, and notifications
         self._commit_judgment(cfg, focus, raw, judgment, encode_ms, trigger_reason, _format_diffs(diffs),
@@ -504,11 +548,12 @@ class FocusWatcher:
         force: bool,
         http: httpx.Client,
         gen: int,
+        visual_poll_due: bool,
+        orwell: bool,
     ) -> tuple[FocusContext, RawScreenCapture, str, dict[int, float], float] | None:
         focus = get_focus_context()
         focus_changed = self._last_focus is not None and focus.key != self._last_focus.key
         settled = focus.key == self._prev_poll_key
-        visual_poll_due = (now_mono - self._last_capture_mono) >= cfg.interval_seconds
 
         # Debounce focus changes without skipping a scheduled screen observation.
         if not settled and not force and not visual_poll_due and self._last_judgment is not None:
@@ -573,7 +618,7 @@ class FocusWatcher:
 
         # Per-focus productive cache: switching back to a recently verified productive app/tab
         # with unchanged pixels reuses the verdict at 0% GPU.
-        if not force and focus_changed and focus.key in self._productive_cache:
+        if not force and not orwell and focus_changed and focus.key in self._productive_cache:
             cached_mono, cached_fps, cached_judgment = self._productive_cache[focus.key]
             if (now_mono - cached_mono) < _PRODUCTIVE_CACHE_TTL_SECONDS:
                 cache_diffs = per_display_diffs(cached_fps.screens, raw.fingerprints.screens)
@@ -622,6 +667,7 @@ class FocusWatcher:
         trigger_reason = (
             "force" if force
             else "initial" if no_prior
+            else "orwell" if orwell and visual_poll_due
             else "focus_change" if focus_changed
             else "visual_jump" if visual_jump
             else "dictation_recheck" if last and last.is_dictating
@@ -647,6 +693,27 @@ class FocusWatcher:
 
         return focus, raw, trigger_reason, diffs, observed_at
 
+    def _camera_snapshot(self, gen: int) -> str | None:
+        # A disconnected or blocked camera must not stop normal screen checks.
+        try:
+            from panopticon.camera import capture_camera
+
+            if not self._generation_is_current(gen):
+                return None
+            image = capture_camera()
+        except Exception as exc:
+            if not self.snapshot().camera_unavailable and self._update_state(
+                gen=gen, camera_unavailable=True
+            ):
+                self.logger.warning("event=camera_unavailable err=%s", exc)
+                message = str(exc) if isinstance(exc, PermissionError) else "Camera unavailable."
+                self._notify_cb(
+                    f"{message} Screen checks will continue.", "Panopticon", "Orwell Mode", "info",
+                )
+            return None
+        self._update_state(gen=gen, camera_unavailable=False)
+        return image
+
     def _run_judgment(
         self,
         cfg: Config,
@@ -654,6 +721,7 @@ class FocusWatcher:
         http: httpx.Client,
         gen: int,
         diffs: dict[int, float],
+        camera_image: str | None,
     ) -> tuple[Judgment | None, float]:
         encoded_images, encode_ms = encode_capture(
             raw,
@@ -675,6 +743,7 @@ class FocusWatcher:
                 recent_observations=list(self._recent_observations),
                 display_diffs=diffs if comparable else None,
                 client=http,
+                camera_image=camera_image,
             )
         except JudgeError as exc:
             self.logger.error("event=judge_error model=%r err=%s", cfg.model, exc)
@@ -709,7 +778,8 @@ class FocusWatcher:
         self._last_focus = focus
         self._last_judgment = judgment
         self._last_inference_mono = emit_mono
-        self._recent_observations.append(judgment.activity)
+        if not judgment.is_using_phone:
+            self._recent_observations.append(judgment.activity)
 
         decision = decide_notification(
             judgment=judgment,
@@ -779,7 +849,8 @@ class FocusWatcher:
         message = decision.notification_message
         now_focus = get_focus_context()
         if now_focus.key != focus.key and now_focus.app not in ("Unknown", "Panopticon"):
-            feed = continued_feed(previous_distraction, focus, now_focus)
+            # A camera reminder is unrelated to any feed visible behind it.
+            feed = None if judgment.is_using_phone else continued_feed(previous_distraction, focus, now_focus)
             if not feed:
                 self.logger.info(
                     "event=toast_suppressed from=%r to=%r",

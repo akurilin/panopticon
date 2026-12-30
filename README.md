@@ -41,6 +41,16 @@ Change your goal anytime from the **eye in the menu bar**.
 
 Both settings survive a restart.
 
+## Catch phone scrolling with Orwell Mode
+
+**Orwell Mode is off by default.** Choose **Orwell Mode (Camera)** from the eye menu and allow camera access. A checkmark means it's on. Choose it again to turn it off. Panopticon remembers your choice across restarts.
+
+While watching, Panopticon takes one camera snapshot with each focus check, then releases the camera. Scheduled checks continue even when the screen stays still and you haven't touched the keyboard or mouse. Stopping, snoozing, locking the Mac or putting the displays to sleep pauses camera checks.
+
+If you're clearly focused on your phone, Panopticon can remind you even with a work document open or an agent running. Looking down alone doesn't count. A snapshot can't tell a quick phone check from a long scroll.
+
+The local model sees the camera image. Panopticon keeps it out of diagnostic archives. The log can still say “Using phone.”
+
 ## View your focus history
 
 Choose **View Analytics…** from the eye menu. Click a colored block to highlight the whole interval and see its duration and activity. Click it again to clear the selection. Diamonds mark reminders. A distraction can last through several checks without another reminder.
@@ -74,7 +84,7 @@ Setup can reuse a running llama.cpp server and asks before downloading a model. 
 
 Allow Screen Recording in **System Settings → Privacy & Security**, then click the eye and choose **Set Current Context / Goal…**.
 
-**Privacy note** — Setup and model downloads use the internet. Panopticon saves diagnostic logs and the images submitted for each focus check in the macOS temporary directory. Choose **Show Log in Finder** to locate them. The logs can contain URLs, goals, and activity descriptions. The screenshot archives can contain anything visible on any display. Review them before sharing.
+**Privacy note** — Setup and model downloads use the internet. Panopticon saves diagnostic logs and screenshots in the macOS temporary directory. Choose **Show Log in Finder** to locate them. The logs can contain URLs, goals, and activity descriptions. The screenshot archives can contain anything visible on any display. Review them before sharing.
 
 Panopticon keeps up to 1 GB of screenshot archives, discarding the oldest first. Temporary files can survive restarts until macOS removes them. Analytics stays separate.
 
