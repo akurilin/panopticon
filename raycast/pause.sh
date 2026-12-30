@@ -1,7 +1,7 @@
 #!/bin/zsh
 # @raycast.schemaVersion 1
 # @raycast.title Pause Panopticon for 5 Minutes
-# @raycast.mode compact
+# @raycast.mode silent
 # @raycast.packageName Panopticon
 # @raycast.icon ../panopticon/assets/app_icon_128.png
 # @raycast.description Snooze automatic checks and Orwell Mode inputs for five minutes.

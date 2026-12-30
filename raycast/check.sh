@@ -1,7 +1,7 @@
 #!/bin/zsh
 # @raycast.schemaVersion 1
 # @raycast.title Panopticon Check Now
-# @raycast.mode compact
+# @raycast.mode silent
 # @raycast.packageName Panopticon
 # @raycast.icon ../panopticon/assets/app_icon_128.png
 # @raycast.description Request one focus check without changing your watching mode.

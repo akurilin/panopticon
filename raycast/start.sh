@@ -1,7 +1,7 @@
 #!/bin/zsh
 # @raycast.schemaVersion 1
 # @raycast.title Start Panopticon
-# @raycast.mode compact
+# @raycast.mode silent
 # @raycast.packageName Panopticon
 # @raycast.icon ../panopticon/assets/app_icon_128.png
 # @raycast.description Launch or resume watching with your saved settings.

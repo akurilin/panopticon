@@ -1,7 +1,7 @@
 #!/bin/zsh
 # @raycast.schemaVersion 1
 # @raycast.title Stop Panopticon
-# @raycast.mode compact
+# @raycast.mode silent
 # @raycast.packageName Panopticon
 # @raycast.icon ../panopticon/assets/app_icon_128.png
 # @raycast.description Stop watching until you start again. Keep the menu bar app open.
