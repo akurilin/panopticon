@@ -1,6 +1,6 @@
-<img src="panopticon/assets/app_icon_128.png" align="right" width="96" alt="Panopticon eye">
-
 # Panopticon — now with Orwell mode!
+
+<img src="panopticon/assets/app_icon_128.png" align="right" width="96" alt="Panopticon eye">
 
 You opened Reddit to look up a compiler error. Now you're reading about a stranger's kitchen remodel.
 
