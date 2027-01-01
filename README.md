@@ -1,4 +1,4 @@
-# Panopticon
+# Panopticon — now with Orwell mode!
 
 <img src="panopticon/assets/app_icon_128.png" align="right" width="96" alt="Panopticon eye">
 
