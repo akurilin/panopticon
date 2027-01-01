@@ -953,7 +953,7 @@ class FocusWatcher:
                 return
             # The post has changed since capture. Avoid calling out stale content.
             self.logger.info("event=feed_continued feed=%s", feed)
-            message = f"Still browsing {feed}? Time to get back to your goal."
+            message = f"Still scrolling {feed}? Imagine bringing that kind of commitment to your actual work."
 
         self._last_notify_mono = emit_mono
         with self._lock:

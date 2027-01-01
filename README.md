@@ -2,13 +2,20 @@
 
 <img src="panopticon/assets/app_icon_128.png" align="right" width="96" alt="Panopticon eye">
 
-## We're watching your screens.<br>We're listening through your microphone.<br>We're watching *you* through your camera.
+**We're watching your screens.**<br>
+**We're listening through your microphone.**<br>
+**We're watching *you* through your camera.**<br>
+**And we're judging you for getting distracted.**
 
 You asked us to. You have an email to finish.
 
 Panopticon is a macOS focus app and a piece of performance art for one person. You play both the prisoner and the warden.
 
-Tell the eye in your menu bar what you intend to accomplish. It checks every display and nudges you when you stray. Nothing gets blocked or closed.
+Tell the eye in your menu bar what you intend to accomplish. It checks every display. When it catches you slacking off, it sends you a sarcastic notification mocking your choice of distraction.
+
+> You built a surveillance state to catch yourself scrolling cat photos. The budget won't write itself.
+
+Nothing gets blocked or closed. We trust you to do that yourself.
 
 The microphone and camera are **off by default**. For the full experience, turn them both on in **[Orwell Mode](#orwell-mode)**.
 
