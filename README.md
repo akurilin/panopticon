@@ -1,14 +1,18 @@
-# Panopticon — now with Orwell mode!
+# Panopticon
 
 <img src="panopticon/assets/app_icon_128.png" align="right" width="96" alt="Panopticon eye">
 
-You opened Reddit to look up a compiler error. Now you're reading about a stranger's kitchen remodel.
+## We're watching your screens.<br>We're listening through your microphone.<br>We're watching *you* through your camera.
 
-Or maybe your code is still on screen. You picked up your phone to check one text, and twenty minutes later you're still doomscrolling.
+You asked us to. You have an email to finish.
 
-Panopticon lives in your Mac's menu bar. It checks your screens against your goal and nudges you when you drift. **Orwell Mode** can also spot phone use and off-topic conversations. Nothing gets blocked or closed.
+Panopticon is a macOS focus app and a piece of performance art for one person. You play both the prisoner and the warden.
 
-**Every check runs offline on your Mac.** No cloud AI or telemetry.
+Tell the eye in your menu bar what you intend to accomplish. It checks every display and nudges you when you stray. Nothing gets blocked or closed.
+
+The microphone and camera are **off by default**. For the full experience, turn them both on in **[Orwell Mode](#orwell-mode)**.
+
+The entire surveillance state runs offline on your Mac. No cloud AI or telemetry.
 
 ![Panopticon’s menu bar icon and focus reminder above a Twitter feed. The reminder says “The feed can wait. Close the tab and get back to your task.”](docs/panopticon-demo.png)
 
@@ -23,7 +27,7 @@ Panopticon looks at what you're doing across all displays, with extra attention 
 - **Work** includes coding, office tasks, learning, research, and whiteboarding. Dictation counts as work by default, even before the words appear on screen.
 - **Social** counts as productive time. It covers email, group chats, and direct messages.
 - **Audio apps** are neutral. If you play music while coding or scrolling, Panopticon judges the coding or scrolling.
-- **Public feeds and unrelated news** can trigger a reminder. Opening a Reddit thread to solve that compiler error is fine.
+- **Public feeds and unrelated news** can trigger a reminder. On Reddit to look up a compiler error? Carry on. Still there twenty minutes later reading about a stranger's kitchen remodel? The eye has concerns.
 
 Choose **Snooze 5 Minutes** for a short break. **Stop Watching** pauses checks until you choose **Start Watching**. Both settings survive a restart. You can also [control Panopticon from Raycast](SETUP.md#raycast).
 
