@@ -7,13 +7,13 @@
 **We're watching *you* through your camera.**<br>
 **And we're judging you for getting distracted.**
 
-You asked us to. You have an email to finish.
+You asked us to. You've been “almost done” with that article for six weeks.
 
 Panopticon is a macOS focus app and a piece of performance art for one person. You play both the prisoner and the warden.
 
 Tell the eye in your menu bar what you intend to accomplish. It checks every display. When it catches you slacking off, it sends you a sarcastic notification mocking your choice of distraction.
 
-> You built a surveillance state to catch yourself scrolling cat photos. The budget won't write itself.
+> You built a surveillance state to catch yourself scrolling cat photos. The article won't write itself.
 
 Nothing gets blocked or closed. We trust you to do that yourself.
 
