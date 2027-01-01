@@ -8,8 +8,8 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from panopticon.judge import SOCIAL_ACTIVITY
 from panopticon.policy import UserMode, Verdict, WatcherState
+from panopticon.prompts import SOCIAL_ACTIVITY
 
 HISTORY_PATH = Path.home() / "Library/Application Support/Panopticon/history.sqlite3"
 HEARTBEAT_SECONDS = 30

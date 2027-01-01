@@ -7,18 +7,10 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from urllib.parse import urlparse
 
+from panopticon.prompts import DEFAULT_CONTEXT
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_PATH = PROJECT_ROOT / "config.json"
-
-DEFAULT_CONTEXT = (
-    "Help me stay focused on software engineering and everyday work. "
-    "Coding, code review, debugging, email, team communication, office tasks, "
-    "planning, learning and research are productive. Nudge me when I'm scrolling "
-    "social feeds, browsing unrelated news or gossip, watching entertainment, "
-    "or otherwise clearly drifting off task. Judge what I'm doing, not the site. "
-    "A tutorial or a discussion that helps solve a problem is fine. "
-    "If the purpose is unclear, give me the benefit of the doubt."
-)
 
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 

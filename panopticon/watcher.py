@@ -34,6 +34,7 @@ from panopticon.diagnostics import LOG_PATH
 from panopticon.history import History
 from panopticon.judge import JudgeError, Judgment, judge_snapshot
 from panopticon.policy import SNOOZE_MINUTES, UserMode, Verdict, WatcherState, continued_feed, decide_notification
+from panopticon.prompts import HISTORY_LIMIT, continued_feed_reminder
 from panopticon.server import RouterClient, RouterState
 from panopticon.speech import Microphone, Transcript
 
@@ -103,7 +104,7 @@ class FocusWatcher:
         self._thread: threading.Thread | None = None
 
         # Evaluation state — strictly owned by the worker thread
-        self._recent_observations: deque[str] = deque(maxlen=6)
+        self._recent_observations: deque[str] = deque(maxlen=HISTORY_LIMIT)
         self._last_fingerprints: Fingerprints | None = None
         self._last_focus: FocusContext | None = None
         self._prev_poll_key: FocusKey | None = None
@@ -953,7 +954,7 @@ class FocusWatcher:
                 return
             # The post has changed since capture. Avoid calling out stale content.
             self.logger.info("event=feed_continued feed=%s", feed)
-            message = f"Still scrolling {feed}? Imagine bringing that kind of commitment to your actual work."
+            message = continued_feed_reminder(feed)
 
         self._last_notify_mono = emit_mono
         with self._lock:

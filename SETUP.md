@@ -115,6 +115,17 @@ uv run panopticon --once --notify
 
 The one-shot command uses the same confidence and waiting rules as the menu bar. Its JSON includes the original model verdict in `raw_status` and the final verdict in `status`. The watcher also logs the model verdict and category flags in `panopticon.log`.
 
+### Preview the reminders
+
+Edit the model instructions, tone examples and fixed reminders together in [panopticon/prompts.py](panopticon/prompts.py). Run the preview to compare them and flag messages over the word limit.
+
+```sh
+.venv/bin/python scripts/preview-reminders.py
+.venv/bin/python scripts/preview-reminders.py --live
+```
+
+The first command works without a model. With the local router running, `--live` also asks your configured model to judge the README screenshot against two sample goals. Neither command captures your desktop, uses your camera or microphone, or fires a notification.
+
 ## Configuration (`config.json`)
 
 - `context` adds your saved goal to the built-in baseline. Coding, email, office work, learning, and research still count as productive when you set a narrower goal.
