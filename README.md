@@ -9,9 +9,7 @@
 
 You asked us to. You've been “almost done” with that article for six weeks.
 
-Panopticon is a macOS focus app and a piece of performance art for one person. You play both the prisoner and the warden.
-
-Tell the eye in your menu bar what you intend to accomplish. It checks every display. When it catches you slacking off, it sends you a sarcastic notification mocking your choice of distraction.
+Tell the eye in your Mac's menu bar what you intend to accomplish. Panopticon checks every display and offers constructive feedback when you stray.
 
 > You built a surveillance state to catch yourself scrolling cat photos. The article won't write itself.
 
